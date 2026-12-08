@@ -1,38 +1,58 @@
-export type OrbState =
-  | 'idle'
-  | 'wake_standby'
-  | 'listening'
-  | 'thinking'
-  | 'speaking';
+export type MainTab = 'call' | 'messages';
 
-export type HudTab = 'jarvis' | 'messages' | 'memory';
+export type CallState = 'idle' | 'connecting' | 'connected' | 'error';
 
-export type MemoryCategory = 'fact' | 'preference' | 'habit' | 'note';
+export type OrbMode = 'idle' | 'listening' | 'thinking' | 'speaking';
 
-export interface MemoryItem {
+export interface VoiceOption {
   id: string;
-  category: MemoryCategory;
-  content: string;
-  createdAt: string;
-  source?: 'voice' | 'chat' | 'manual';
+  label: string;
+  hint: string;
 }
 
-export interface UserProfile {
+export const VOICE_OPTIONS: VoiceOption[] = [
+  { id: 'Zephyr', label: 'Zephyr', hint: 'Calm, bright & balanced' },
+  { id: 'Puck', label: 'Puck', hint: 'Warm & conversational' },
+  { id: 'Charon', label: 'Charon', hint: 'Deep & steady' },
+  { id: 'Kore', label: 'Kore', hint: 'Clear & gentle' },
+  { id: 'Fenrir', label: 'Fenrir', hint: 'Crisp & energetic' },
+  { id: 'Aoede', label: 'Aoede', hint: 'Soft & expressive' },
+];
+
+export interface TranscriptLine {
+  id: string;
+  speaker: 'user' | 'jarvis';
+  text: string;
+  timestamp: string;
+}
+
+export interface ChatAttachment {
+  id: string;
   name: string;
-  voiceName: string;
-  wakeWordEnabled: boolean;
+  mimeType: string;
+  data: string; // base64 without data-URI prefix
+  size: number;
+  previewUrl?: string; // only kept in-memory or lightweight thumbnail for images
 }
 
 export interface ChatMessage {
   id: string;
+  kind: 'text' | 'call-record';
   role: 'user' | 'jarvis';
   text: string;
   timestamp: string;
-  via?: 'voice' | 'text';
-  toolLogs?: string[];
+  attachments?: Array<{
+    id: string;
+    name: string;
+    mimeType: string;
+    data?: string;
+  }>;
+  callTitle?: string; // e.g. "Call, Dec 8, 6:52 AM"
+  callDurationSec?: number;
+  callTranscript?: TranscriptLine[];
 }
 
-export interface UiAction {
-  type: 'save_memory' | 'delete_memory' | 'switch_tab';
-  payload: Record<string, unknown>;
+export interface JarvisSettings {
+  userName: string;
+  voiceName: string;
 }

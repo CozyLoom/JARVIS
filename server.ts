@@ -3,26 +3,27 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { WebSocketServer, WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import {
-  Content,
   GoogleGenAI,
+  InteractionStatus,
   LiveServerMessage,
   Modality,
-  Part,
-  ThinkingLevel,
 } from '@google/genai';
 import {
-  buildJarvisSystemInstruction,
-  executeJarvisTool,
-  JARVIS_TOOL_DECLARATIONS,
-  MemoryItem,
-  UiAction,
-} from './server/jarvisTools.ts';
+  buildChatSystemInstruction,
+  buildLiveSystemInstruction,
+  generateStreamWithFallback,
+  IncomingChatMessage,
+  summarizeCallTranscript,
+  toGeminiContents,
+  TranscriptEntry,
+} from './server/jarvisLiveAndChat.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Standard client for text chat streaming and call summaries
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: {
@@ -32,6 +33,7 @@ const ai = new GoogleGenAI({
   },
 });
 
+// Dedicated v1beta client required for Gemini Live API (BidiGenerateContent)
 const liveAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   apiVersion: 'v1beta',
@@ -43,274 +45,260 @@ const liveAi = new GoogleGenAI({
 });
 
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'jarvis-server' });
+  res.json({ ok: true, service: 'jarvis-live-and-chat' });
 });
 
-// Fast text & memory tool-calling chat endpoint
+// Streaming text + multimodal (images, PDFs) chat endpoint (SSE)
 app.post('/api/jarvis/chat', async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+    return;
+  }
+
+  const { messages, userName } = req.body as {
+    messages?: IncomingChatMessage[];
+    userName?: string;
+  };
+
+  if (!Array.isArray(messages) || messages.length === 0) {
+    res.status(400).json({ error: 'Please enter a message or attach a file.' });
+    return;
+  }
+
+  const contents = toGeminiContents(messages);
+  if (contents.length === 0) {
+    res.status(400).json({ error: 'Message content cannot be empty.' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
-      return;
-    }
+    const stream = await generateStreamWithFallback(
+      ai,
+      contents,
+      buildChatSystemInstruction(userName)
+    );
 
-    const { message, history = [], userName, memories = [], localTime, fastMode = true } =
-      req.body as {
-        message?: string;
-        history?: Array<{ role: 'user' | 'model'; text: string }>;
-        userName?: string;
-        memories?: MemoryItem[];
-        localTime?: string;
-        fastMode?: boolean;
-      };
-
-    if (!message || typeof message !== 'string') {
-      res.status(400).json({ error: 'Message text is required.' });
-      return;
-    }
-
-    const systemInstruction = buildJarvisSystemInstruction({
-      userName,
-      memories,
-      isLiveVoice: false,
-      localTime,
-    });
-
-    const contents: Content[] = [
-      ...history.slice(-12).map((h) => ({
-        role: h.role,
-        parts: [{ text: h.text }],
-      })),
-      { role: 'user', parts: [{ text: message }] },
-    ];
-
-    const allUiActions: UiAction[] = [];
-    const toolLogs: string[] = [];
-
-    let finalReply = '';
-    for (let step = 0; step < 4; step++) {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
-          systemInstruction,
-          thinkingConfig: {
-            thinkingLevel: fastMode ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
-          },
-          tools: [{ functionDeclarations: JARVIS_TOOL_DECLARATIONS }],
-        },
-      });
-
-      const candidateContent = response.candidates?.[0]?.content;
-      const calls = response.functionCalls;
-
-      if (!calls || calls.length === 0) {
-        finalReply = response.text || 'At your service.';
-        break;
+    for await (const chunk of stream) {
+      const delta = chunk.text;
+      if (delta) {
+        res.write(`data: ${JSON.stringify({ delta })}\n\n`);
       }
-
-      if (candidateContent) {
-        contents.push(candidateContent);
-      }
-
-      const functionResponseParts: Part[] = [];
-      for (const call of calls) {
-        const toolName = call.name || '';
-        toolLogs.push(toolName);
-        const execResult = await executeJarvisTool(
-          toolName,
-          (call.args as Record<string, unknown>) || {}
-        );
-        allUiActions.push(...execResult.uiActions);
-        functionResponseParts.push({
-          functionResponse: {
-            id: call.id,
-            name: toolName,
-            response: execResult.response,
-          },
-        });
-      }
-
-      contents.push({
-        role: 'user',
-        parts: functionResponseParts,
-      });
     }
-
-    res.json({
-      reply: finalReply || 'Understood.',
-      uiActions: allUiActions,
-      toolLogs,
-    });
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
   } catch (err) {
-    const errMsg = err instanceof Error ? err.message : 'Unexpected server error';
-    console.error('Chat endpoint error:', errMsg);
-    res.status(500).json({ error: errMsg });
+    const raw = err instanceof Error ? err.message : 'Unable to reach JARVIS.';
+    console.error('Chat stream error:', raw);
+    const friendly =
+      raw.includes('503') || raw.includes('high demand')
+        ? 'AI service is briefly busy. Please try again in a moment.'
+        : 'Unable to get a response right now. Please try again.';
+    res.write(`data: ${JSON.stringify({ error: friendly })}\n\n`);
+    res.end();
   }
 });
+
+// One-line call summary endpoint
+app.post('/api/jarvis/summarize-call', async (req, res) => {
+  try {
+    const { transcript } = req.body as { transcript?: TranscriptEntry[] };
+    const summary = await summarizeCallTranscript(ai, Array.isArray(transcript) ? transcript : []);
+    res.json({ summary });
+  } catch {
+    res.json({ summary: 'Voice call with JARVIS.' });
+  }
+});
+
+const ALLOWED_VOICES = new Set(['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede']);
 
 async function startServer() {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
-  server.on('upgrade', (request, socket, head) => {
-    const urlPath = (request.url || '').split('?')[0];
-    if (urlPath === '/api/live') {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, request);
+  server.on('upgrade', (req, socket, head) => {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    if (reqUrl.pathname === '/api/jarvis/live') {
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
       });
     }
   });
 
-  wss.on('connection', (clientWs: WebSocket) => {
-    let liveSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
+  wss.on('connection', async (clientWs: WebSocket, req) => {
+    if (!process.env.GEMINI_API_KEY) {
+      clientWs.send(
+        JSON.stringify({ type: 'error', message: 'GEMINI_API_KEY is missing on the server.' })
+      );
+      clientWs.close();
+      return;
+    }
+
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const requestedVoice = reqUrl.searchParams.get('voice') || 'Zephyr';
+    const voiceName = ALLOWED_VOICES.has(requestedVoice) ? requestedVoice : 'Zephyr';
+    const userName = reqUrl.searchParams.get('name') || '';
+
+    let session: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let isClosed = false;
 
-    const safeSend = (data: Record<string, unknown>) => {
+    const sendToClient = (payload: Record<string, unknown>) => {
       if (!isClosed && clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify(data));
+        clientWs.send(JSON.stringify(payload));
       }
     };
 
-    clientWs.on('message', async (raw) => {
+    try {
+      session = await liveAi.live.connect({
+        model: 'gemini-4-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+          systemInstruction: buildLiveSystemInstruction(userName),
+        },
+        callbacks: {
+          onmessage: (message: LiveServerMessage) => {
+            const content = message.serverContent;
+            if (!content) return;
+
+            if (content.interrupted) {
+              sendToClient({ type: 'interrupted' });
+            }
+
+            if (content.inputTranscription?.text) {
+              sendToClient({
+                type: 'inputTranscript',
+                text: content.inputTranscription.text,
+              });
+            }
+
+            if (content.outputTranscription?.text) {
+              sendToClient({
+                type: 'outputTranscript',
+                text: content.outputTranscription.text,
+              });
+            }
+
+            for (const part of content.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                sendToClient({
+                  type: 'audio',
+                  data: part.inlineData.data,
+                });
+              }
+            }
+
+            if (content.turnComplete) {
+              sendToClient({ type: 'turnComplete' });
+            }
+
+            if (content.interactionStatus === InteractionStatus.IN_PROGRESS) {
+              sendToClient({ type: 'interactionStatus', status: 'in_progress' });
+            } else if (content.interactionStatus === InteractionStatus.IDLE) {
+              sendToClient({ type: 'interactionStatus', status: 'idle' });
+            }
+          },
+          onerror: (err) => {
+            console.error('Gemini Live callback error:', err);
+            sendToClient({
+              type: 'error',
+              message: 'Voice call connection interrupted. Please try calling again.',
+            });
+          },
+          onclose: () => {
+            if (!isClosed) {
+              sendToClient({ type: 'closed' });
+            }
+          },
+        },
+      });
+
+      if (isClosed) {
+        session.close();
+        return;
+      }
+
+      sendToClient({ type: 'ready' });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start Gemini Live call.';
+      console.error('Gemini Live connect failed:', msg);
+      sendToClient({
+        type: 'error',
+        message: 'Could not connect to live voice service right now. Please try again.',
+      });
+      clientWs.close();
+      return;
+    }
+
+    clientWs.on('message', (raw) => {
+      if (!session || isClosed) return;
       try {
-        const msg = JSON.parse(raw.toString()) as {
-          type?: string;
-          audio?: string;
-          text?: string;
-          userName?: string;
-          memories?: MemoryItem[];
-          voiceName?: string;
-          localTime?: string;
-        };
-
-        if (msg.type === 'init') {
-          if (!process.env.GEMINI_API_KEY) {
-            safeSend({ type: 'error', message: 'GEMINI_API_KEY is not configured on the server.' });
-            return;
-          }
-
-          const systemInstruction = buildJarvisSystemInstruction({
-            userName: msg.userName,
-            memories: msg.memories || [],
-            isLiveVoice: true,
-            localTime: msg.localTime,
-          });
-
-          liveSession = await liveAi.live.connect({
-            model: 'gemini-4-live',
-            config: {
-              responseModalities: [Modality.AUDIO],
-              thinkingConfig: {
-                thinkingLevel: ThinkingLevel.MINIMAL,
-              },
-              inputAudioTranscription: {},
-              outputAudioTranscription: {},
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: msg.voiceName || 'Charon',
-                  },
-                },
-              },
-              tools: [{ functionDeclarations: JARVIS_TOOL_DECLARATIONS }],
-              systemInstruction,
-            },
-            callbacks: {
-              onopen: () => {
-                safeSend({ type: 'ready' });
-              },
-              onmessage: async (liveMsg: LiveServerMessage) => {
-                const content = liveMsg.serverContent;
-                if (content?.inputTranscription?.text) {
-                  safeSend({ type: 'input_transcript', text: content.inputTranscription.text });
-                }
-                if (content?.outputTranscription?.text) {
-                  safeSend({ type: 'output_transcript', text: content.outputTranscription.text });
-                }
-                for (const part of content?.modelTurn?.parts ?? []) {
-                  if (part.inlineData?.data) {
-                    safeSend({ type: 'audio', data: part.inlineData.data });
-                  }
-                }
-                if (content?.interrupted) {
-                  safeSend({ type: 'interrupted' });
-                }
-                if (content?.turnComplete) {
-                  safeSend({ type: 'turn_complete' });
-                }
-
-                const calls = liveMsg.toolCall?.functionCalls;
-                if (calls && calls.length > 0 && liveSession) {
-                  const functionResponses = [];
-                  for (const call of calls) {
-                    const toolName = call.name || '';
-                    safeSend({ type: 'tool_start', name: toolName });
-                    const execResult = await executeJarvisTool(
-                      toolName,
-                      (call.args as Record<string, unknown>) || {}
-                    );
-                    for (const action of execResult.uiActions) {
-                      safeSend({ type: 'ui_action', action });
-                    }
-                    functionResponses.push({
-                      id: call.id,
-                      name: toolName,
-                      response: execResult.response,
-                    });
-                  }
-                  liveSession.sendToolResponse({ functionResponses });
-                }
-              },
-              onerror: (err: unknown) => {
-                const errText = err instanceof Error ? err.message : 'Live session error';
-                safeSend({ type: 'error', message: errText });
-              },
-              onclose: () => {
-                safeSend({ type: 'closed' });
-              },
-            },
-          });
-        } else if (msg.type === 'audio' && msg.audio && liveSession) {
-          liveSession.sendRealtimeInput({
+        const parsed = JSON.parse(raw.toString()) as { type?: string; audio?: string };
+        if (parsed.type === 'audio' && parsed.audio) {
+          session.sendRealtimeInput({
             audio: {
-              data: msg.audio,
+              data: parsed.audio,
               mimeType: 'audio/pcm;rate=16000',
             },
           });
-        } else if (msg.type === 'text' && msg.text && liveSession) {
-          liveSession.sendRealtimeInput({
-            text: msg.text,
-          });
         }
-      } catch (err) {
-        safeSend({
-          type: 'error',
-          message: err instanceof Error ? err.message : 'Live message processing failed',
-        });
+      } catch {
+        // ignore malformed frames
       }
     });
 
     clientWs.on('close', () => {
       isClosed = true;
-      if (liveSession) {
+      if (session) {
         try {
-          liveSession.close();
+          session.close();
         } catch {
           // ignore
         }
-        liveSession = null;
+        session = null;
       }
     });
   });
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: disableHmr ? false : { server },
+        ...(disableHmr ? { ws: false } : {}),
+      },
+      plugins: disableHmr
+        ? [
+            {
+              name: 'disable-hmr-client-ws',
+              enforce: 'post',
+              transform(code, id) {
+                if (id.includes('vite/dist/client/client.mjs')) {
+                  return code.replace(
+                    /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+                    'const transport = normalizeModuleRunnerTransport({ connect() {}, async disconnect() {}, send() {} });'
+                  );
+                }
+              },
+            },
+          ]
+        : [],
       appType: 'spa',
     });
     app.use(vite.middlewares);

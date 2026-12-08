@@ -1,0 +1,135 @@
+import React, { useState } from 'react';
+import { motion } from 'motion/react';
+import { Check, Trash2, Volume2, X } from 'lucide-react';
+import { QUICK_EASE, prefersReducedMotion } from '../modules/theme/blueTheme';
+import { JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
+import { PWAInstallButton } from './PWABannerControls';
+
+interface SettingsModalProps {
+  settings: JarvisSettings;
+  historyCount: number;
+  onChangeSettings: (next: JarvisSettings) => void;
+  onClearHistory: () => void;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  historyCount,
+  onChangeSettings,
+  onClearHistory,
+  onClose,
+}) => {
+  const reduced = prefersReducedMotion();
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#020611]/80 backdrop-blur-sm p-4">
+      <motion.div
+        initial={reduced ? { opacity: 1 } : { opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: QUICK_EASE }}
+        className="glass-panel w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl p-6 text-[#EAF4FF]"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-[#4FC3FF]/20">
+          <h2 className="font-display text-lg font-bold text-[#EAF4FF]">Settings</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="flex h-11 w-11 items-center justify-center rounded-2xl text-[#EAF4FF]/70 hover:text-white cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-5">
+          {/* My Name */}
+          <div>
+            <label className="block text-xs font-medium text-[#EAF4FF]/75 mb-1.5">
+              Your Name
+            </label>
+            <input
+              type="text"
+              value={settings.userName}
+              onChange={(e) => onChangeSettings({ ...settings, userName: e.target.value })}
+              placeholder="How should JARVIS call you?"
+              className="w-full rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-4 py-3 text-sm text-[#EAF4FF] placeholder:text-[#EAF4FF]/40 focus:border-[#4FC3FF] focus:outline-none min-h-[46px]"
+            />
+          </div>
+
+          {/* Voice Choice */}
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <Volume2 className="h-4 w-4 text-[#4FC3FF]" />
+              <span className="text-xs font-medium text-[#EAF4FF]/75">
+                JARVIS Call Voice
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {VOICE_OPTIONS.map((v) => {
+                const selected = settings.voiceName === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => onChangeSettings({ ...settings, voiceName: v.id })}
+                    className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-left transition-colors min-h-[54px] cursor-pointer ${
+                      selected
+                        ? 'border-[#4FC3FF] bg-[#2F80FF]/30 text-white'
+                        : 'border-[#4FC3FF]/20 bg-[#050B1A]/60 text-[#EAF4FF]/80 hover:border-[#4FC3FF]/50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">{v.label}</p>
+                      <p className="text-[11px] text-[#EAF4FF]/60 truncate">{v.hint}</p>
+                    </div>
+                    {selected && <Check className="h-4 w-4 text-[#4FC3FF] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Clear History */}
+          <div className="pt-1 border-t border-[#4FC3FF]/15 flex flex-wrap items-center justify-between gap-3">
+            {!confirmClear ? (
+              <button
+                type="button"
+                disabled={historyCount === 0}
+                onClick={() => setConfirmClear(true)}
+                className="inline-flex items-center gap-2 rounded-2xl border border-rose-400/35 bg-rose-950/30 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-950/60 disabled:opacity-40 min-h-[44px] cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear History ({historyCount})
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearHistory();
+                    setConfirmClear(false);
+                    onClose();
+                  }}
+                  className="rounded-2xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-rose-500 min-h-[44px] cursor-pointer"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  className="rounded-2xl border border-[#4FC3FF]/25 px-3.5 py-2.5 text-xs text-[#EAF4FF]/80 min-h-[44px] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            <PWAInstallButton />
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
