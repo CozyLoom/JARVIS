@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS",
+  "description": "A voice-first holographic AI personal assistant PWA inspired by J.A.R.V.I.S., featuring an animated Arc Reactor orb, Gemini Live API voice interaction, persistent memory, Google Calendar, and YouTube.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
