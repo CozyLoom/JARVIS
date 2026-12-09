@@ -38,7 +38,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
       : 0.08;
 
   return (
-    <div className="relative flex items-center justify-center h-44 w-44 sm:h-56 sm:w-56 select-none">
+    <div className="relative flex items-center justify-center h-40 w-40 sm:h-52 sm:w-52 select-none">
       {/* Outer Voice Ripple Halo (Listening) */}
       <div
         className="absolute inset-2 rounded-full border border-[#4FC3FF]/45 transition-transform duration-100 pointer-events-none"
@@ -84,7 +84,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
             ? { repeat: Infinity, duration: 3.6, ease: 'easeInOut' }
             : { duration: 0.08 }
         }
-        className="relative flex h-36 w-36 sm:h-44 sm:w-44 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
+        className="relative flex h-32 w-32 sm:h-40 sm:w-40 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
         style={{
           background:
             'radial-gradient(circle at 35% 30%, rgba(79, 195, 255, 0.52) 0%, rgba(47, 128, 255, 0.34) 48%, rgba(5, 11, 26, 0.94) 100%)',

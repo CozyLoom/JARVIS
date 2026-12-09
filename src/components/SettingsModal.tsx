@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Trash2, Volume2, X } from 'lucide-react';
+import { getSavedServerUrl, saveServerUrl } from '../modules/chat/chatStore';
 import { QUICK_EASE, prefersReducedMotion } from '../modules/theme/blueTheme';
 import { JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
 import { PWAInstallButton } from './PWABannerControls';
@@ -22,6 +23,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const reduced = prefersReducedMotion();
   const [confirmClear, setConfirmClear] = useState(false);
+  const [serverUrl, setServerUrl] = useState(() => getSavedServerUrl());
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#020611]/80 backdrop-blur-sm p-4">
@@ -53,7 +55,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               value={settings.userName}
               onChange={(e) => onChangeSettings({ ...settings, userName: e.target.value })}
-              placeholder="How should JARVIS call you?"
+              placeholder="How should JARVIS call you? (default: Sir)"
               className="w-full rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-4 py-3 text-sm text-[#EAF4FF] placeholder:text-[#EAF4FF]/40 focus:border-[#4FC3FF] focus:outline-none min-h-[46px]"
             />
           </div>
@@ -89,6 +91,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Optional Backend Server URL (for GitHub Pages / static hosts) */}
+          <div>
+            <label className="block text-xs font-medium text-[#EAF4FF]/75 mb-1.5">
+              Server URL (optional — for GitHub Pages)
+            </label>
+            <input
+              type="url"
+              value={serverUrl}
+              onChange={(e) => {
+                setServerUrl(e.target.value);
+                saveServerUrl(e.target.value);
+              }}
+              placeholder="Leave blank if using the live app URL"
+              className="w-full rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-4 py-2.5 text-xs text-[#EAF4FF] placeholder:text-[#EAF4FF]/40 focus:border-[#4FC3FF] focus:outline-none min-h-[44px]"
+            />
           </div>
 
           {/* Clear History */}

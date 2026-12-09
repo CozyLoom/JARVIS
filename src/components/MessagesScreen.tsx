@@ -244,9 +244,9 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-152px)] max-w-2xl mx-auto">
+    <div className="flex flex-col h-full max-w-2xl mx-auto">
       {/* Chat Timeline */}
-      <div ref={timelineRef} className="flex-1 overflow-y-auto px-1 py-2 space-y-3">
+      <div ref={timelineRef} className="flex-1 min-h-0 overflow-y-auto px-1 py-2 space-y-3">
         {messages.length === 0 && !typingOnly && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
             <div className="glass-panel rounded-3xl p-6 max-w-sm space-y-2">

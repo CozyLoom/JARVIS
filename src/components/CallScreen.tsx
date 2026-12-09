@@ -81,10 +81,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       : 'Tap Call JARVIS to talk';
 
   return (
-    <div className="flex flex-col items-center justify-between min-h-[calc(100dvh-152px)] gap-2 py-2 px-2">
+    <div className="flex flex-col items-center justify-between h-full overflow-y-auto gap-2 py-2 px-1">
       {/* Top Call Header: Name + Timer + Status */}
-      <div className="text-center space-y-0.5 pt-1">
-        <h2 className="font-display text-xl sm:text-3xl font-bold tracking-[0.16em] text-[#EAF4FF]">
+      <div className="text-center space-y-0.5 pt-1 shrink-0">
+        <h2 className="font-display text-lg sm:text-2xl font-bold tracking-[0.16em] text-[#EAF4FF]">
           JARVIS
         </h2>
         <p className="font-display text-base sm:text-xl font-semibold tabular-nums text-[#4FC3FF]">
@@ -94,7 +94,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       </div>
 
       {/* Center Reactive Orb */}
-      <div className="my-1 flex flex-col items-center">
+      <div className="flex flex-col items-center shrink-0">
         <CallOrb
           callState={callState}
           orbMode={orbMode}
@@ -105,7 +105,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       </div>
 
       {/* Live Captions + Toggle */}
-      <div className="w-full max-w-md space-y-2 mb-2">
+      <div className="w-full max-w-md space-y-2 shrink-0">
         <div className="flex items-center justify-center">
           <button
             type="button"
@@ -120,10 +120,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         {showCaptions && (
           <div
             ref={captionsBoxRef}
-            className="glass-panel rounded-3xl px-4 py-3 h-24 overflow-y-auto text-sm space-y-1.5"
+            className="glass-panel rounded-3xl px-4 py-2.5 h-20 sm:h-24 overflow-y-auto text-sm space-y-1.5"
           >
             {transcript.length === 0 ? (
-              <p className="text-center text-xs text-[#EAF4FF]/50 pt-5">
+              <p className="text-center text-xs text-[#EAF4FF]/50 pt-4 sm:pt-5">
                 {inCall
                   ? 'Live captions will appear here as you speak...'
                   : 'Start a call to see live captions.'}
@@ -146,7 +146,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
         )}
 
         {errorMessage && (
-          <div className="rounded-2xl border border-rose-400/45 bg-rose-950/60 px-4 py-3 text-xs text-rose-100 flex items-start justify-between gap-2">
+          <div className="rounded-2xl border border-rose-400/45 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100 flex items-start justify-between gap-2">
             <span>{errorMessage}</span>
             <button
               type="button"
@@ -161,7 +161,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       </div>
 
       {/* Call Action Controls */}
-      <div className="w-full max-w-md flex items-center justify-center pb-1">
+      <div className="w-full max-w-md flex items-center justify-center pb-1 shrink-0">
         {!inCall ? (
           <button
             type="button"

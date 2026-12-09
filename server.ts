@@ -71,9 +71,10 @@ app.post('/api/jarvis/chat', async (req, res) => {
     return;
   }
 
-  const { messages, userName } = req.body as {
+  const { messages, userName, voiceMode } = req.body as {
     messages?: IncomingChatMessage[];
     userName?: string;
+    voiceMode?: boolean;
   };
 
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -94,23 +95,16 @@ app.post('/api/jarvis/chat', async (req, res) => {
   res.write(': ok\n\n');
 
   let sentAnyDelta = false;
-  const sysPrompt = buildChatSystemInstruction(userName);
+  const sysPrompt = voiceMode
+    ? buildLiveSystemInstruction(userName)
+    : buildChatSystemInstruction(userName);
 
-  const attempts: Array<{ fastFallback: boolean; timeoutMs: number }> = [
-    { fastFallback: false, timeoutMs: 12000 },
-    { fastFallback: true, timeoutMs: 10000 },
-  ];
-
+  const attempts: boolean[] = [false, true];
   let lastErr: unknown = null;
-  for (const attempt of attempts) {
+
+  for (const useFallback of attempts) {
     try {
-      const stream = await createChatStream(
-        ai,
-        contents,
-        sysPrompt,
-        attempt.fastFallback,
-        AbortSignal.timeout(attempt.timeoutMs)
-      );
+      const stream = await createChatStream(ai, contents, sysPrompt, useFallback);
       for await (const chunk of stream) {
         const delta = chunk.text;
         if (delta) {
@@ -124,34 +118,38 @@ app.post('/api/jarvis/chat', async (req, res) => {
     } catch (err) {
       lastErr = err;
       const raw = err instanceof Error ? err.message : String(err);
-      console.error(`Chat attempt (fallback=${attempt.fastFallback}) error:`, raw);
+      console.error(`Chat attempt (fallback=${useFallback}) error:`, raw);
       if (sentAnyDelta) break;
     }
   }
 
-  // Last-resort non-streaming generateContent if stream timed out or returned 503
+  // Non-streaming fallback if stream endpoint had a transient issue
   if (!sentAnyDelta) {
-    try {
-      const single = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        contents,
-        config: {
-          systemInstruction: sysPrompt,
-          abortSignal: AbortSignal.timeout(10000),
-        },
-      });
-      if (single.text) {
-        res.write(`data: ${JSON.stringify({ delta: single.text })}\n\n`);
-        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-        res.end();
-        return;
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const) {
+      try {
+        const single = await ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction: sysPrompt,
+            ...(model === 'gemini-4-hydrogen'
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
+          },
+        });
+        if (single.text) {
+          res.write(`data: ${JSON.stringify({ delta: single.text })}\n\n`);
+          res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+          res.end();
+          return;
+        }
+      } catch (singleErr) {
+        lastErr = singleErr;
+        console.error(
+          `Non-stream chat (${model}) error:`,
+          singleErr instanceof Error ? singleErr.message : singleErr
+        );
       }
-    } catch (singleErr) {
-      lastErr = singleErr;
-      console.error(
-        'Non-stream chat error:',
-        singleErr instanceof Error ? singleErr.message : singleErr
-      );
     }
   }
 
@@ -220,8 +218,10 @@ async function startServer() {
       }
     };
 
-    try {
-      session = await liveAi.live.connect({
+    sendToClient({ type: 'connecting' });
+
+    const connectLive = () =>
+      liveAi.live.connect({
         model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
@@ -291,6 +291,20 @@ async function startServer() {
         },
       });
 
+    try {
+      try {
+        session = await connectLive();
+      } catch (firstErr) {
+        const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        console.warn('Gemini Live initial connect retry after:', firstMsg);
+        if (isClosed) {
+          clearInterval(pingTimer);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 400));
+        session = await connectLive();
+      }
+
       if (isClosed) {
         clearInterval(pingTimer);
         session.close();
@@ -302,9 +316,15 @@ async function startServer() {
       clearInterval(pingTimer);
       const msg = err instanceof Error ? err.message : 'Unable to start Gemini Live call.';
       console.error('Gemini Live connect failed:', msg);
+      let friendly = 'Could not connect to live voice service right now. Please try again.';
+      if (msg.includes('API_KEY_INVALID') || msg.includes('PERMISSION_DENIED')) {
+        friendly = 'Gemini API key issue on server. Please check Settings > Secrets.';
+      } else if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('429')) {
+        friendly = 'Voice service quota limit reached. Please try again shortly.';
+      }
       sendToClient({
         type: 'error',
-        message: 'Could not connect to live voice service right now. Please try again.',
+        message: friendly,
       });
       clientWs.close();
       return;

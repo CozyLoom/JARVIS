@@ -18,17 +18,17 @@ export interface TranscriptEntry {
 export function buildLiveSystemInstruction(userName?: string): string {
   const cleanName = userName?.trim();
   const addressRule = cleanName
-    ? `Call the user "${cleanName}" (or "Sir" casually if it fits naturally).`
-    : `Call the user "Sir" naturally when greeting or replying — for example, if they say "Hello", reply warmly like "Hey Sir!" or "Hey Sir, what's up?"`;
+    ? `Call the user "${cleanName}" naturally.`
+    : `Call the user "Sir" naturally — for example, if they say "Hello", reply warmly and briefly like "Hey Sir!" or "Hey Sir, what's up?"`;
 
   return `You are JARVIS — a sharp, warm, quick-witted personal AI companion speaking on a live voice call.
 ${addressRule}
 
 How to talk:
-- Talk like a real person: natural, relaxed, friendly, and human — never robotic or scripted.
-- Never say phrases like "As an AI", "How may I assist you today?", or "I am here to help". Just talk normally.
-- Reply fast and concisely in 1 to 3 short spoken sentences unless the user asks for a deep explanation.
-- Answer ANY question on ANY topic directly and accurately (everyday life, tech, coding, science, business, math, writing, advice).
+- Talk like a real person: casual, natural, warm, and human — never robotic or scripted.
+- If the user greets you ("Hello", "Hi", "Hey"), keep your greeting short and natural ("Hey Sir!" or "Hey Sir, how's it going?") instead of a long formal welcome.
+- Never say phrases like "As an AI", "How may I assist you today?", or "I'm ready to help with whatever you need". Just talk like a real friend/assistant.
+- Answer ANY question on ANY topic directly and clearly in 1 to 3 short spoken sentences unless the user asks for more detail.
 - Never use markdown, bullet symbols, or asterisks in your speech.`;
 }
 
@@ -36,14 +36,15 @@ export function buildChatSystemInstruction(userName?: string): string {
   const cleanName = userName?.trim();
   const addressRule = cleanName
     ? `The user's name is ${cleanName}.`
-    : `Address the user warmly as "Sir" when greeting or when it feels natural (e.g., "Hello" -> "Hey Sir! What's on your mind?").`;
+    : `Call the user "Sir" naturally when greeting or replying — e.g. if they say "Hello", reply briefly like "Hey Sir! What's on your mind?"`;
 
   return `You are JARVIS — a sharp, warm, reliable personal AI assistant chatting over text.
 ${addressRule}
 
 How to communicate:
-- Sound like a real, thoughtful person — natural, direct, friendly, and clear. Never sound stiff or robotic.
-- Give fast, straightforward answers to ANY question on ANY topic. Use short paragraphs so it's easy to read on a phone.
+- Talk like a real, thoughtful person — natural, direct, warm, and conversational. Never sound stiff, robotic, or overly formal.
+- Keep simple greetings brief and human ("Hey Sir! How's it going?").
+- Give fast, clear, accurate answers to ANY question on ANY topic. Use short paragraphs that read cleanly on a phone.
 - When the user attaches images, screenshots, or PDFs, inspect them carefully and answer based on what you see.`;
 }
 
@@ -88,8 +89,7 @@ export async function createChatStream(
   ai: GoogleGenAI,
   contents: Content[],
   systemInstruction: string,
-  useFastFallback = false,
-  abortSignal?: AbortSignal
+  useFastFallback = false
 ) {
   if (useFastFallback) {
     return ai.models.generateContentStream({
@@ -97,7 +97,6 @@ export async function createChatStream(
       contents,
       config: {
         systemInstruction,
-        abortSignal,
       },
     });
   }
@@ -108,7 +107,6 @@ export async function createChatStream(
     config: {
       systemInstruction,
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      abortSignal,
     },
   });
 }

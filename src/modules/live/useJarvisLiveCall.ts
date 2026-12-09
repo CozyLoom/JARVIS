@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CallState, ChatMessage, OrbMode, TranscriptLine } from '../../types/jarvis';
-import { getApiBaseUrl, getWsBaseUrl } from '../chat/chatStore';
+import { getApiBaseUrl, getWsBaseUrl, streamJarvisChat } from '../chat/chatStore';
 
 function float32ToInt16Base64(float32: Float32Array): string {
   const buf = new ArrayBuffer(float32.length * 2);
@@ -58,6 +58,29 @@ interface WakeLockSentinelLike {
   release: () => Promise<void>;
 }
 
+interface SpeechRecLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((e: {
+    resultIndex: number;
+    results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+  }) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort?: () => void;
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecLike) | null {
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecLike;
+    webkitSpeechRecognition?: new () => SpeechRecLike;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 export function useJarvisLiveCall(opts: {
   voiceName: string;
   userName: string;
@@ -77,6 +100,7 @@ export function useJarvisLiveCall(opts: {
   const [savingSummary, setSavingSummary] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const connectTimerRef = useRef<number | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const inputCtxRef = useRef<AudioContext | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
@@ -86,6 +110,13 @@ export function useJarvisLiveCall(opts: {
   const nextStartTimeRef = useRef(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+
+  // HTTP Voice-Turn fallback refs (engaged only when WS is blocked while /api/health is OK)
+  const fallbackModeRef = useRef(false);
+  const fallbackRecRef = useRef<SpeechRecLike | null>(null);
+  const fallbackAbortRef = useRef<AbortController | null>(null);
+  const fallbackBusyRef = useRef(false);
+  const fallbackRestartTimerRef = useRef<number | null>(null);
 
   const isMutedRef = useRef(false);
   isMutedRef.current = isMuted;
@@ -141,7 +172,45 @@ export function useJarvisLiveCall(opts: {
     }
   }, []);
 
+  const stopFallbackVoiceLoop = useCallback(() => {
+    fallbackModeRef.current = false;
+    fallbackBusyRef.current = false;
+    if (fallbackRestartTimerRef.current !== null) {
+      window.clearTimeout(fallbackRestartTimerRef.current);
+      fallbackRestartTimerRef.current = null;
+    }
+    if (fallbackAbortRef.current) {
+      fallbackAbortRef.current.abort();
+      fallbackAbortRef.current = null;
+    }
+    if (fallbackRecRef.current) {
+      const rec = fallbackRecRef.current;
+      fallbackRecRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.abort?.() ?? rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
   const cleanupResources = useCallback(() => {
+    if (connectTimerRef.current !== null) {
+      window.clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = null;
+    }
+
+    stopFallbackVoiceLoop();
     stopQueuedOutputAudio();
 
     if (processorRef.current) {
@@ -177,6 +246,10 @@ export function useJarvisLiveCall(opts: {
     if (wsRef.current) {
       const ws = wsRef.current;
       wsRef.current = null;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
       if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
         try {
           ws.close();
@@ -189,7 +262,7 @@ export function useJarvisLiveCall(opts: {
     void releaseWakeLock();
     setMicLevel(0);
     setOutputBars(new Array(16).fill(0.12));
-  }, [releaseWakeLock, stopQueuedOutputAudio]);
+  }, [releaseWakeLock, stopFallbackVoiceLoop, stopQueuedOutputAudio]);
 
   const appendTranscriptChunk = useCallback((speaker: 'user' | 'jarvis', rawChunk: string) => {
     const chunk = rawChunk;
@@ -329,6 +402,178 @@ export function useJarvisLiveCall(opts: {
     }
   }, [cleanupResources, finalizeCallAndSaveSummary]);
 
+  const startHttpVoiceTurnMode = useCallback((): boolean => {
+    const RecCtor = getSpeechRecognitionCtor();
+    if (!RecCtor) return false;
+
+    fallbackModeRef.current = true;
+    fallbackBusyRef.current = false;
+    callStateRef.current = 'connected';
+    setCallState('connected');
+    setOrbMode('listening');
+
+    const scheduleListen = (delayMs = 250) => {
+      if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+      if (fallbackRestartTimerRef.current !== null) {
+        window.clearTimeout(fallbackRestartTimerRef.current);
+      }
+      fallbackRestartTimerRef.current = window.setTimeout(() => {
+        fallbackRestartTimerRef.current = null;
+        if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+        if (isMutedRef.current || fallbackBusyRef.current) {
+          scheduleListen(400);
+          return;
+        }
+        startOneListen();
+      }, delayMs);
+    };
+
+    const speakReply = (replyText: string) => {
+      if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+      if (!speakerOnRef.current || !('speechSynthesis' in window)) {
+        fallbackBusyRef.current = false;
+        setOrbMode('listening');
+        scheduleListen(200);
+        return;
+      }
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(replyText);
+        utter.rate = 1.04;
+        utter.pitch = 1.0;
+        utter.onstart = () => {
+          if (fallbackModeRef.current && callStateRef.current === 'connected') {
+            setOrbMode('speaking');
+          }
+        };
+        const finishSpeech = () => {
+          fallbackBusyRef.current = false;
+          if (fallbackModeRef.current && callStateRef.current === 'connected') {
+            setOrbMode('listening');
+            scheduleListen(200);
+          }
+        };
+        utter.onend = finishSpeech;
+        utter.onerror = finishSpeech;
+        setOrbMode('speaking');
+        window.speechSynthesis.speak(utter);
+      } catch {
+        fallbackBusyRef.current = false;
+        setOrbMode('listening');
+        scheduleListen(200);
+      }
+    };
+
+    const handleUserUtterance = async (spokenText: string) => {
+      if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+      fallbackBusyRef.current = true;
+      turnBoundaryRef.current.closed = true;
+      appendTranscriptChunk('user', spokenText);
+      turnBoundaryRef.current.closed = true;
+      setOrbMode('thinking');
+
+      const controller = new AbortController();
+      fallbackAbortRef.current = controller;
+
+      const history = transcriptRef.current.slice(-14).map((l) => ({
+        role: l.speaker === 'user' ? ('user' as const) : ('jarvis' as const),
+        text: l.text,
+      }));
+
+      let reply = '';
+      try {
+        await streamJarvisChat({
+          messages: history,
+          userName,
+          voiceMode: true,
+          signal: controller.signal,
+          onDelta: (chunk) => {
+            reply += chunk;
+          },
+        });
+      } catch (err) {
+        if (!fallbackModeRef.current || controller.signal.aborted) return;
+        fallbackBusyRef.current = false;
+        const msg = err instanceof Error ? err.message : 'Unable to reach JARVIS.';
+        setErrorMessage(msg);
+        setOrbMode('listening');
+        scheduleListen(600);
+        return;
+      } finally {
+        if (fallbackAbortRef.current === controller) {
+          fallbackAbortRef.current = null;
+        }
+      }
+
+      if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+
+      const cleanReply = reply.trim();
+      if (cleanReply) {
+        appendTranscriptChunk('jarvis', cleanReply);
+        turnBoundaryRef.current.closed = true;
+        speakReply(cleanReply);
+      } else {
+        fallbackBusyRef.current = false;
+        setOrbMode('listening');
+        scheduleListen(250);
+      }
+    };
+
+    const startOneListen = () => {
+      if (
+        !fallbackModeRef.current ||
+        callStateRef.current !== 'connected' ||
+        isMutedRef.current ||
+        fallbackBusyRef.current
+      ) {
+        return;
+      }
+
+      const rec = new RecCtor();
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.lang = 'en-US';
+      fallbackRecRef.current = rec;
+
+      let heardFinal = '';
+
+      rec.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) {
+            heardFinal += `${e.results[i][0].transcript} `;
+          }
+        }
+      };
+
+      rec.onerror = () => {
+        if (fallbackRecRef.current === rec) fallbackRecRef.current = null;
+      };
+
+      rec.onend = () => {
+        if (fallbackRecRef.current === rec) fallbackRecRef.current = null;
+        if (!fallbackModeRef.current || callStateRef.current !== 'connected') return;
+
+        const clean = heardFinal.trim();
+        if (clean) {
+          void handleUserUtterance(clean);
+        } else {
+          scheduleListen(250);
+        }
+      };
+
+      try {
+        rec.start();
+      } catch {
+        if (fallbackRecRef.current === rec) fallbackRecRef.current = null;
+        scheduleListen(500);
+      }
+    };
+
+    scheduleListen(150);
+    return true;
+  }, [appendTranscriptChunk, userName]);
+
   const startCall = useCallback(async () => {
     if (callStateRef.current === 'connecting' || callStateRef.current === 'connected') {
       return;
@@ -344,26 +589,35 @@ export function useJarvisLiveCall(opts: {
     setCallState('connecting');
     setOrbMode('thinking');
 
-    // Unlock audio contexts immediately inside the button click gesture
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 
     if (!AudioCtx) {
+      callStateRef.current = 'error';
       setCallState('error');
       setOrbMode('idle');
       setErrorMessage('Live audio calls are not supported in this browser.');
       return;
     }
 
+    const createAudioCtx = (preferredRate: number): AudioContext => {
+      try {
+        return new AudioCtx({ sampleRate: preferredRate });
+      } catch {
+        return new AudioCtx();
+      }
+    };
+
     let inputCtx: AudioContext;
     let outputCtx: AudioContext;
     try {
-      inputCtx = new AudioCtx({ sampleRate: 16000 });
-      outputCtx = new AudioCtx({ sampleRate: 24000 });
+      inputCtx = createAudioCtx(16000);
+      outputCtx = createAudioCtx(24000);
       await inputCtx.resume();
       await outputCtx.resume();
     } catch {
+      callStateRef.current = 'error';
       setCallState('error');
       setOrbMode('idle');
       setErrorMessage('Could not initialize audio playback.');
@@ -382,9 +636,9 @@ export function useJarvisLiveCall(opts: {
     outputGainRef.current = gainNode;
     outputAnalyserRef.current = analyser;
 
-    // Request microphone access
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       cleanupResources();
+      callStateRef.current = 'error';
       setCallState('error');
       setOrbMode('idle');
       setErrorMessage(
@@ -404,12 +658,13 @@ export function useJarvisLiveCall(opts: {
       });
     } catch (err) {
       cleanupResources();
+      callStateRef.current = 'error';
       setCallState('error');
       setOrbMode('idle');
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setErrorMessage(
-          'Microphone permission was denied. Allow microphone access in your browser or phone settings, then tap Call JARVIS again.'
+          'Microphone permission was denied. Allow microphone access in your browser settings, then tap Call JARVIS again.'
         );
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         setErrorMessage('No microphone was found on this device.');
@@ -444,9 +699,7 @@ export function useJarvisLiveCall(opts: {
     let lastMicUiUpdate = 0;
 
     processor.onaudioprocess = (event) => {
-      if (ws.readyState !== WebSocket.OPEN || callStateRef.current !== 'connected') {
-        return;
-      }
+      if (callStateRef.current !== 'connected') return;
 
       const rawSamples = event.inputBuffer.getChannelData(0);
       if (isMutedRef.current) {
@@ -466,10 +719,86 @@ export function useJarvisLiveCall(opts: {
         setMicLevel(Math.min(1, rms * 6.5));
       }
 
-      const pcm16k = downsampleTo16k(rawSamples, inputCtx.sampleRate);
-      const b64 = float32ToInt16Base64(pcm16k);
-      ws.send(JSON.stringify({ type: 'audio', audio: b64 }));
+      if (!fallbackModeRef.current && ws.readyState === WebSocket.OPEN) {
+        const pcm16k = downsampleTo16k(rawSamples, inputCtx.sampleRate);
+        const b64 = float32ToInt16Base64(pcm16k);
+        ws.send(JSON.stringify({ type: 'audio', audio: b64 }));
+      }
     };
+
+    let handledConnectFailure = false;
+
+    const handleConnectFailure = async (serverErrorMessage?: string) => {
+      if (handledConnectFailure) return;
+      handledConnectFailure = true;
+
+      if (connectTimerRef.current !== null) {
+        window.clearTimeout(connectTimerRef.current);
+        connectTimerRef.current = null;
+      }
+
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close();
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (serverErrorMessage) {
+        cleanupResources();
+        callStateRef.current = 'error';
+        setCallState('error');
+        setOrbMode('idle');
+        setErrorMessage(serverErrorMessage);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/api/health`);
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const data = (await res.json()) as { ok?: boolean };
+          if (data.ok && startHttpVoiceTurnMode()) {
+            return;
+          }
+          cleanupResources();
+          callStateRef.current = 'error';
+          setCallState('error');
+          setOrbMode('idle');
+          setErrorMessage('Live voice socket could not connect. Please tap Call JARVIS to retry.');
+          return;
+        }
+        cleanupResources();
+        callStateRef.current = 'error';
+        setCallState('error');
+        setOrbMode('idle');
+        setErrorMessage(
+          'No JARVIS server is running on this static page (such as GitHub Pages). Open your live JARVIS app URL, or enter your Server URL in Settings.'
+        );
+      } catch {
+        cleanupResources();
+        callStateRef.current = 'error';
+        setCallState('error');
+        setOrbMode('idle');
+        setErrorMessage(
+          'Could not reach the JARVIS server. Check your internet connection or Server URL in Settings.'
+        );
+      }
+    };
+
+    connectTimerRef.current = window.setTimeout(() => {
+      if (callStateRef.current === 'connecting') {
+        void handleConnectFailure();
+      }
+    }, 8000);
 
     ws.onmessage = (event) => {
       try {
@@ -482,7 +811,14 @@ export function useJarvisLiveCall(opts: {
         };
 
         switch (msg.type) {
+          case 'connecting':
+            break;
+
           case 'ready':
+            if (connectTimerRef.current !== null) {
+              window.clearTimeout(connectTimerRef.current);
+              connectTimerRef.current = null;
+            }
             callStateRef.current = 'connected';
             setCallState('connected');
             setOrbMode('listening');
@@ -532,15 +868,21 @@ export function useJarvisLiveCall(opts: {
             break;
 
           case 'error':
-            callStateRef.current = 'error';
-            setErrorMessage(msg.message || 'Voice call error.');
-            cleanupResources();
-            setCallState('error');
-            setOrbMode('idle');
+            if (callStateRef.current === 'connecting') {
+              void handleConnectFailure(msg.message || 'Voice call error.');
+            } else {
+              callStateRef.current = 'error';
+              setErrorMessage(msg.message || 'Voice call error.');
+              cleanupResources();
+              setCallState('error');
+              setOrbMode('idle');
+            }
             break;
 
           case 'closed':
-            if (callStateRef.current === 'connected' || callStateRef.current === 'connecting') {
+            if (callStateRef.current === 'connecting') {
+              void handleConnectFailure();
+            } else if (callStateRef.current === 'connected') {
               endCall();
             }
             break;
@@ -551,54 +893,21 @@ export function useJarvisLiveCall(opts: {
     };
 
     ws.onerror = () => {
-      if (callStateRef.current === 'connecting' || callStateRef.current === 'connected') {
-        const wasConnecting = callStateRef.current === 'connecting';
+      if (callStateRef.current === 'connecting') {
+        void handleConnectFailure();
+      } else if (callStateRef.current === 'connected') {
         callStateRef.current = 'error';
         cleanupResources();
         setCallState('error');
         setOrbMode('idle');
-        if (wasConnecting) {
-          void fetch(`${getApiBaseUrl()}/api/health`)
-            .then(async (r) => {
-              const ct = r.headers.get('content-type') || '';
-              if (!r.ok || !ct.includes('application/json')) {
-                setErrorMessage(
-                  'This static host (such as GitHub Pages) has no live voice server. Open the live JARVIS app URL to make voice calls.'
-                );
-              } else {
-                setErrorMessage('Live call could not connect. Please tap Call JARVIS to retry.');
-              }
-            })
-            .catch(() => {
-              setErrorMessage('Live call could not connect. Please check your connection and try again.');
-            });
-        } else {
-          setErrorMessage('Could not maintain live voice connection. Please try again.');
-        }
+        setErrorMessage('Could not maintain live voice connection. Please try again.');
       }
     };
 
     ws.onclose = () => {
       if (callStateRef.current === 'connecting') {
-        callStateRef.current = 'error';
-        cleanupResources();
-        setCallState('error');
-        setOrbMode('idle');
-        void fetch(`${getApiBaseUrl()}/api/health`)
-          .then(async (r) => {
-            const ct = r.headers.get('content-type') || '';
-            if (!r.ok || !ct.includes('application/json')) {
-              setErrorMessage(
-                'This static host (such as GitHub Pages) has no live voice server. Open the live JARVIS app URL to make voice calls.'
-              );
-            } else {
-              setErrorMessage('Live call could not connect. Please tap Call JARVIS to retry.');
-            }
-          })
-          .catch(() => {
-            setErrorMessage('Live call could not connect. Please try again.');
-          });
-      } else if (callStateRef.current === 'connected') {
+        void handleConnectFailure();
+      } else if (callStateRef.current === 'connected' && !fallbackModeRef.current) {
         endCall();
       }
     };
@@ -608,6 +917,7 @@ export function useJarvisLiveCall(opts: {
     cleanupResources,
     endCall,
     scheduleOutputAudio,
+    startHttpVoiceTurnMode,
     stopQueuedOutputAudio,
     userName,
     voiceName,
@@ -626,6 +936,13 @@ export function useJarvisLiveCall(opts: {
       const next = !prev;
       if (outputGainRef.current) {
         outputGainRef.current.gain.value = next ? 1 : 0;
+      }
+      if (!next && fallbackModeRef.current && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
       }
       return next;
     });
@@ -651,15 +968,23 @@ export function useJarvisLiveCall(opts: {
     const freqData = new Uint8Array(32);
 
     const tick = () => {
-      const analyser = outputAnalyserRef.current;
-      if (analyser) {
-        analyser.getByteFrequencyData(freqData);
-        const bars: number[] = [];
-        for (let i = 0; i < 16; i++) {
-          const val = freqData[i] / 255;
-          bars.push(Math.max(0.14, Math.min(1, val * 1.35)));
-        }
+      if (fallbackModeRef.current) {
+        const t = performance.now() * 0.008;
+        const bars = Array.from({ length: 16 }, (_, i) =>
+          Math.max(0.18, Math.min(0.95, 0.45 + 0.4 * Math.sin(t + i * 0.65)))
+        );
         setOutputBars(bars);
+      } else {
+        const analyser = outputAnalyserRef.current;
+        if (analyser) {
+          analyser.getByteFrequencyData(freqData);
+          const bars: number[] = [];
+          for (let i = 0; i < 16; i++) {
+            const val = freqData[i] / 255;
+            bars.push(Math.max(0.14, Math.min(1, val * 1.35)));
+          }
+          setOutputBars(bars);
+        }
       }
       rafId = window.requestAnimationFrame(tick);
     };

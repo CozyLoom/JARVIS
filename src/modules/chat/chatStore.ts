@@ -58,8 +58,33 @@ export async function readAttachmentFile(file: File): Promise<ChatAttachment> {
   });
 }
 
+const LS_SERVER_URL = 'jarvis_server_url_v1';
+
+export function getSavedServerUrl(): string {
+  try {
+    return (localStorage.getItem(LS_SERVER_URL) || '').trim().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function saveServerUrl(url: string): void {
+  try {
+    const clean = url.trim().replace(/\/+$/, '');
+    if (clean) {
+      localStorage.setItem(LS_SERVER_URL, clean);
+    } else {
+      localStorage.removeItem(LS_SERVER_URL);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getApiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  const saved = getSavedServerUrl();
+  if (saved) return saved;
+  return (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 }
 
 export function getWsBaseUrl(): string {
@@ -78,6 +103,7 @@ export async function streamJarvisChat(opts: {
     attachments?: Array<{ name: string; mimeType: string; data?: string }>;
   }>;
   userName?: string;
+  voiceMode?: boolean;
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<void> {
@@ -87,6 +113,7 @@ export async function streamJarvisChat(opts: {
     body: JSON.stringify({
       messages: opts.messages,
       userName: opts.userName,
+      voiceMode: opts.voiceMode,
     }),
     signal: opts.signal,
   });
@@ -94,7 +121,7 @@ export async function streamJarvisChat(opts: {
   if (!res.ok) {
     let errText =
       res.status === 404 || res.status === 405
-        ? 'The JARVIS server backend is not running on this static host. Open the live app server URL to chat with JARVIS.'
+        ? 'No JARVIS server is running on this static page. Open your live JARVIS app URL or set a Server URL in Settings.'
         : 'Could not reach JARVIS.';
     try {
       const data = (await res.json()) as { error?: string };
@@ -108,7 +135,7 @@ export async function streamJarvisChat(opts: {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('text/event-stream')) {
     throw new Error(
-      'The JARVIS server backend is not available on this host. Open the live app server URL to chat.'
+      'No JARVIS server is available on this host. Open your live JARVIS app URL or set a Server URL in Settings.'
     );
   }
 

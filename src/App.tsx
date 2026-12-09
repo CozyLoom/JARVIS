@@ -72,10 +72,10 @@ export function App() {
   const inCall = liveCall.callState === 'connected' || liveCall.callState === 'connecting';
 
   return (
-    <div className="jarvis-bg min-h-dvh text-[#EAF4FF] flex flex-col">
+    <div className="jarvis-bg h-dvh overflow-hidden text-[#EAF4FF] flex flex-col">
       {/* Top Bar: JARVIS Title + Glowing Online Dot + Settings Gear */}
-      <header className="sticky top-0 z-20 border-b border-[#4FC3FF]/15 bg-[#050B1A]/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
+      <header className="shrink-0 z-20 border-b border-[#4FC3FF]/15 bg-[#050B1A]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2.5">
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-xl font-bold tracking-[0.16em] text-[#EAF4FF]">
               JARVIS
@@ -108,7 +108,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-2xl flex-1 px-4 pt-2 pb-24">
+      <main className="mx-auto w-full max-w-2xl flex-1 min-h-0 overflow-hidden px-4 py-2">
         {activeTab === 'call' ? (
           <CallScreen
             callState={liveCall.callState}
@@ -140,7 +140,7 @@ export function App() {
       {/* Bottom Two-Tab Bar: CALL and MESSAGES only */}
       <nav
         aria-label="Primary navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 border-t border-[#4FC3FF]/20 bg-[#050B1A]/92 backdrop-blur-md pb-safe"
+        className="shrink-0 z-30 border-t border-[#4FC3FF]/20 bg-[#050B1A]/95 backdrop-blur-md pb-safe"
       >
         <div className="mx-auto grid max-w-2xl grid-cols-2 gap-3 px-4 py-2.5">
           <button
