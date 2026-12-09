@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, Trash2, Volume2, X } from 'lucide-react';
+import { Check, ChevronRight, Link2, Trash2, Volume2, X } from 'lucide-react';
 import { getSavedServerUrl, saveServerUrl } from '../modules/chat/chatStore';
 import { QUICK_EASE, prefersReducedMotion } from '../modules/theme/blueTheme';
-import { JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
+import { ENGLISH_ACCENT_OPTIONS, JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
 import { PWAInstallButton } from './PWABannerControls';
 
 interface SettingsModalProps {
@@ -11,6 +11,7 @@ interface SettingsModalProps {
   historyCount: number;
   onChangeSettings: (next: JarvisSettings) => void;
   onClearHistory: () => void;
+  onOpenConnections: () => void;
   onClose: () => void;
 }
 
@@ -19,6 +20,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   historyCount,
   onChangeSettings,
   onClearHistory,
+  onOpenConnections,
   onClose,
 }) => {
   const reduced = prefersReducedMotion();
@@ -46,6 +48,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="mt-4 space-y-5">
+          {/* Connections Screen Entry */}
+          <button
+            type="button"
+            onClick={onOpenConnections}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#4FC3FF]/40 bg-[#2F80FF]/20 px-4 py-3 text-left hover:bg-[#2F80FF]/30 transition-colors min-h-[54px] cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <Link2 className="h-5 w-5 text-[#4FC3FF] shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-white">Connections</p>
+                <p className="text-[11px] text-[#EAF4FF]/70">
+                  Google accounts, apps & device permissions
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-5 w-5 text-[#4FC3FF] shrink-0" />
+          </button>
+
           {/* My Name */}
           <div>
             <label className="block text-xs font-medium text-[#EAF4FF]/75 mb-1.5">
@@ -87,6 +107,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <p className="text-[11px] text-[#EAF4FF]/60 truncate">{v.hint}</p>
                     </div>
                     {selected && <Check className="h-4 w-4 text-[#4FC3FF] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* English Speech Accent */}
+          <div>
+            <span className="block text-xs font-medium text-[#EAF4FF]/75 mb-2">
+              English Accent (Speech Recognition)
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {ENGLISH_ACCENT_OPTIONS.map((opt) => {
+                const selected = settings.speechAccent === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeSettings({ ...settings, speechAccent: opt.id })}
+                    className={`rounded-2xl border px-2.5 py-2 text-left transition-colors min-h-[52px] cursor-pointer ${
+                      selected
+                        ? 'border-[#4FC3FF] bg-[#2F80FF]/30 text-white'
+                        : 'border-[#4FC3FF]/20 bg-[#050B1A]/60 text-[#EAF4FF]/80 hover:border-[#4FC3FF]/50'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold truncate">{opt.label}</p>
+                    <p className="text-[10px] text-[#EAF4FF]/60 truncate">{opt.hint}</p>
                   </button>
                 );
               })}

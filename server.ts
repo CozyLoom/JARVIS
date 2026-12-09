@@ -15,7 +15,11 @@ import {
   buildChatSystemInstruction,
   buildLiveSystemInstruction,
   createChatStream,
+  EnglishAccent,
   IncomingChatMessage,
+  isHydrogenInCooldown,
+  isQuotaError,
+  markHydrogenQuotaExhausted,
   summarizeCallTranscript,
   toGeminiContents,
   TranscriptEntry,
@@ -64,6 +68,11 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'jarvis-live-and-chat' });
 });
 
+app.get('/api/connections/config', (_req, res) => {
+  const clientId = (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+  res.json({ googleClientId: clientId });
+});
+
 // Streaming text + multimodal (images, PDFs) chat endpoint (SSE)
 app.post('/api/jarvis/chat', async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
@@ -99,7 +108,7 @@ app.post('/api/jarvis/chat', async (req, res) => {
     ? buildLiveSystemInstruction(userName)
     : buildChatSystemInstruction(userName);
 
-  const attempts: boolean[] = [false, true];
+  const attempts: boolean[] = isHydrogenInCooldown() ? [true] : [false, true];
   let lastErr: unknown = null;
 
   for (const useFallback of attempts) {
@@ -117,15 +126,21 @@ app.post('/api/jarvis/chat', async (req, res) => {
       return;
     } catch (err) {
       lastErr = err;
+      if (!useFallback && isQuotaError(err)) {
+        markHydrogenQuotaExhausted();
+      }
       const raw = err instanceof Error ? err.message : String(err);
-      console.error(`Chat attempt (fallback=${useFallback}) error:`, raw);
+      console.warn(`Chat stream (fallback=${useFallback}) switched:`, raw.slice(0, 140));
       if (sentAnyDelta) break;
     }
   }
 
   // Non-streaming fallback if stream endpoint had a transient issue
   if (!sentAnyDelta) {
-    for (const model of ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const) {
+    const models = isHydrogenInCooldown()
+      ? (['gemini-3.1-flash-lite'] as const)
+      : (['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const);
+    for (const model of models) {
       try {
         const single = await ai.models.generateContent({
           model,
@@ -145,18 +160,25 @@ app.post('/api/jarvis/chat', async (req, res) => {
         }
       } catch (singleErr) {
         lastErr = singleErr;
-        console.error(
-          `Non-stream chat (${model}) error:`,
-          singleErr instanceof Error ? singleErr.message : singleErr
+        if (model === 'gemini-4-hydrogen' && isQuotaError(singleErr)) {
+          markHydrogenQuotaExhausted();
+        }
+        console.warn(
+          `Non-stream chat (${model}) switched:`,
+          singleErr instanceof Error ? singleErr.message.slice(0, 140) : String(singleErr)
         );
       }
     }
   }
 
   const raw = lastErr instanceof Error ? lastErr.message : 'Unable to reach JARVIS.';
+  console.error('All chat models failed:', raw.slice(0, 200));
   const isTransient =
     raw.includes('503') || raw.includes('UNAVAILABLE') || raw.includes('high demand');
-  const friendly = isTransient
+  const isQuota = isQuotaError(lastErr);
+  const friendly = isQuota
+    ? 'Free-tier daily quota reached. Select a billing-enabled API key in AI Studio Settings > Secrets, or try again later.'
+    : isTransient
     ? 'AI service is briefly busy. Please try again in a moment.'
     : `Unable to get a response right now (${raw.slice(0, 120)}).`;
   res.write(`data: ${JSON.stringify({ error: friendly })}\n\n`);
@@ -175,6 +197,7 @@ app.post('/api/jarvis/summarize-call', async (req, res) => {
 });
 
 const ALLOWED_VOICES = new Set(['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede']);
+const ALLOWED_ACCENTS = new Set<EnglishAccent>(['en-US', 'en-GB', 'en-UG']);
 
 async function startServer() {
   const server = http.createServer(app);
@@ -201,6 +224,9 @@ async function startServer() {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const requestedVoice = reqUrl.searchParams.get('voice') || 'Zephyr';
     const voiceName = ALLOWED_VOICES.has(requestedVoice) ? requestedVoice : 'Zephyr';
+    const requestedAccent = reqUrl.searchParams.get('accent') as EnglishAccent | null;
+    const speechAccent: EnglishAccent =
+      requestedAccent && ALLOWED_ACCENTS.has(requestedAccent) ? requestedAccent : 'en-US';
     const userName = reqUrl.searchParams.get('name') || '';
 
     let session: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
@@ -232,7 +258,7 @@ async function startServer() {
               prebuiltVoiceConfig: { voiceName },
             },
           },
-          systemInstruction: buildLiveSystemInstruction(userName),
+          systemInstruction: buildLiveSystemInstruction(userName, speechAccent),
         },
         callbacks: {
           onmessage: (message: LiveServerMessage) => {

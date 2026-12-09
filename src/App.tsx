@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { MessageSquare, Phone, Settings } from 'lucide-react';
 import { CallScreen } from './components/CallScreen';
+import { ConnectionsScreen } from './components/ConnectionsScreen';
 import { MessagesScreen } from './components/MessagesScreen';
 import { OfflineIndicator, PWAInstallButton } from './components/PWABannerControls';
 import { SettingsModal } from './components/SettingsModal';
@@ -18,6 +19,7 @@ const LS_SETTINGS = 'jarvis_assistant_settings_v2';
 const DEFAULT_SETTINGS: JarvisSettings = {
   userName: '',
   voiceName: 'Zephyr',
+  speechAccent: 'en-US',
 };
 
 function loadSettings(): JarvisSettings {
@@ -39,6 +41,8 @@ export function App() {
   const [settings, setSettings] = useState<JarvisSettings>(() => loadSettings());
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadChatHistory());
   const [showSettings, setShowSettings] = useState(false);
+  const [showConnections, setShowConnections] = useState(false);
+  const lastHandledTranscriptIdRef = React.useRef<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
@@ -61,8 +65,25 @@ export function App() {
   const liveCall = useJarvisLiveCall({
     voiceName: settings.voiceName,
     userName: settings.userName,
+    speechAccent: settings.speechAccent,
     onSaveCallRecord: handleAppendMessage,
   });
+
+  useEffect(() => {
+    const latestUserLine = [...liveCall.transcript]
+      .reverse()
+      .find((line) => line.speaker === 'user');
+    if (!latestUserLine || latestUserLine.id === lastHandledTranscriptIdRef.current) return;
+    const lower = latestUserLine.text.toLowerCase();
+    if (
+      lower.includes('connect my accounts') ||
+      lower.includes('open connections') ||
+      lower.includes('connect accounts')
+    ) {
+      lastHandledTranscriptIdRef.current = latestUserLine.id;
+      setShowConnections(true);
+    }
+  }, [liveCall.transcript]);
 
   const handleClearHistory = () => {
     setMessages([]);
@@ -131,8 +152,10 @@ export function App() {
           <MessagesScreen
             messages={messages}
             userName={settings.userName}
+            speechAccent={settings.speechAccent}
             onAppendMessage={handleAppendMessage}
             onUpdateMessageText={handleUpdateMessageText}
+            onOpenConnections={() => setShowConnections(true)}
           />
         )}
       </main>
@@ -178,8 +201,16 @@ export function App() {
           historyCount={messages.length}
           onChangeSettings={setSettings}
           onClearHistory={handleClearHistory}
+          onOpenConnections={() => {
+            setShowSettings(false);
+            setShowConnections(true);
+          }}
           onClose={() => setShowSettings(false)}
         />
+      )}
+
+      {showConnections && (
+        <ConnectionsScreen onClose={() => setShowConnections(false)} />
       )}
 
       <OfflineIndicator />

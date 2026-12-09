@@ -52,7 +52,43 @@ export interface ChatMessage {
   callTranscript?: TranscriptLine[];
 }
 
+export type EnglishAccent = 'en-US' | 'en-GB' | 'en-UG';
+
+export interface AccentOption {
+  id: EnglishAccent;
+  label: string;
+  hint: string;
+}
+
+export const ENGLISH_ACCENT_OPTIONS: AccentOption[] = [
+  { id: 'en-US', label: 'English (US)', hint: 'Default en-US' },
+  { id: 'en-GB', label: 'English (UK)', hint: 'British en-GB' },
+  { id: 'en-UG', label: 'English (Uganda)', hint: 'East African en-UG' },
+];
+
 export interface JarvisSettings {
   userName: string;
   voiceName: string;
+  speechAccent: EnglishAccent;
+}
+
+export type GoogleServiceId = 'youtube' | 'gmail' | 'calendar' | 'drive' | 'contacts';
+
+export type ConnectionStatus = 'connected' | 'not_connected' | 'needs_attention';
+
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  service: string;
+  action: string;
+  detail: string;
+  status: 'ok' | 'cancelled' | 'error';
+}
+
+export interface PendingConfirmAction {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => Promise<void> | void;
 }

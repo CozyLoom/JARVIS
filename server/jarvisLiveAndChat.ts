@@ -15,14 +15,30 @@ export interface TranscriptEntry {
   text: string;
 }
 
-export function buildLiveSystemInstruction(userName?: string): string {
+export type EnglishAccent = 'en-US' | 'en-GB' | 'en-UG';
+
+export function buildLiveSystemInstruction(
+  userName?: string,
+  speechAccent: EnglishAccent = 'en-US'
+): string {
   const cleanName = userName?.trim();
   const addressRule = cleanName
     ? `Call the user "${cleanName}" naturally.`
     : `Call the user "Sir" naturally — for example, if they say "Hello", reply warmly and briefly like "Hey Sir!" or "Hey Sir, what's up?"`;
 
+  const accentNote =
+    speechAccent === 'en-UG'
+      ? 'The user speaks Ugandan / East African English (en-UG).'
+      : speechAccent === 'en-GB'
+      ? 'The user speaks British English (en-GB).'
+      : 'The user speaks English (en-US).';
+
   return `You are JARVIS — a sharp, warm, quick-witted personal AI companion speaking on a live voice call.
 ${addressRule}
+
+Language rules (strictly required):
+- Always understand and reply in English only. If the user speaks another language, politely reply in English that you only support English.
+- Understand diverse English accents accurately, including African English (Ugandan, Kenyan, Nigerian, South African), British English, and American English. ${accentNote}
 
 How to talk:
 - Talk like a real person: casual, natural, warm, and human — never robotic or scripted.
@@ -41,11 +57,14 @@ export function buildChatSystemInstruction(userName?: string): string {
   return `You are JARVIS — a sharp, warm, reliable personal AI assistant chatting over text.
 ${addressRule}
 
+Language rules (strictly required):
+- Always understand and reply in English only. If the user speaks another language, politely reply in English that you only support English.
+
 How to communicate:
 - Talk like a real, thoughtful person — natural, direct, warm, and conversational. Never sound stiff, robotic, or overly formal.
 - Keep simple greetings brief and human ("Hey Sir! How's it going?").
 - Give fast, clear, accurate answers to ANY question on ANY topic. Use short paragraphs that read cleanly on a phone.
-- When the user attaches images, screenshots, or PDFs, inspect them carefully and answer based on what you see.`;
+- When the user attaches images, screenshots, or PDFs, inspect them carefully and answer in English based on what you see.`;
 }
 
 export function toGeminiContents(messages: IncomingChatMessage[]): Content[] {
@@ -83,6 +102,21 @@ export function toGeminiContents(messages: IncomingChatMessage[]): Content[] {
   }
 
   return contents;
+}
+
+let hydrogenCooldownUntil = 0;
+
+export function isHydrogenInCooldown(): boolean {
+  return Date.now() < hydrogenCooldownUntil;
+}
+
+export function markHydrogenQuotaExhausted(): void {
+  hydrogenCooldownUntil = Date.now() + 15 * 60 * 1000;
+}
+
+export function isQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
 }
 
 export async function createChatStream(
@@ -126,26 +160,35 @@ export async function summarizeCallTranscript(
 
   const prompt = `Write ONE short, plain-English sentence (maximum 18 words) summarizing what was discussed in this call. Do not use quotes or bullet points.\n\nTranscript:\n${lines}`;
 
-  try {
-    const res = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
-    return (res.text || 'Voice call with JARVIS.').trim();
-  } catch (err) {
-    console.error('Summary primary error:', err instanceof Error ? err.message : err);
+  if (!isHydrogenInCooldown()) {
     try {
       const res = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
       });
       return (res.text || 'Voice call with JARVIS.').trim();
-    } catch (err2) {
-      console.error('Summary fallback error:', err2 instanceof Error ? err2.message : err2);
-      return 'Voice call with JARVIS.';
+    } catch (err) {
+      if (isQuotaError(err)) {
+        markHydrogenQuotaExhausted();
+      }
+      console.warn('Summary primary switched to fallback model.');
     }
+  }
+
+  try {
+    const res = await ai.models.generateContent({
+      model: 'gemini-3.1-flash-lite',
+      contents: prompt,
+    });
+    return (res.text || 'Voice call with JARVIS.').trim();
+  } catch (err2) {
+    console.warn(
+      'Summary fallback unavailable:',
+      err2 instanceof Error ? err2.message.slice(0, 120) : String(err2)
+    );
+    return 'Voice call with JARVIS.';
   }
 }

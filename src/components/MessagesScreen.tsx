@@ -11,13 +11,15 @@ import {
   X,
 } from 'lucide-react';
 import { readAttachmentFile, streamJarvisChat } from '../modules/chat/chatStore';
-import { ChatAttachment, ChatMessage } from '../types/jarvis';
+import { ChatAttachment, ChatMessage, EnglishAccent } from '../types/jarvis';
 
 interface MessagesScreenProps {
   messages: ChatMessage[];
   userName: string;
+  speechAccent: EnglishAccent;
   onAppendMessage: (msg: ChatMessage) => void;
   onUpdateMessageText: (id: string, text: string) => void;
+  onOpenConnections?: () => void;
 }
 
 interface SpeechRecLike {
@@ -48,8 +50,10 @@ function formatDuration(sec?: number): string {
 export const MessagesScreen: React.FC<MessagesScreenProps> = ({
   messages,
   userName,
+  speechAccent,
   onAppendMessage,
   onUpdateMessageText,
+  onOpenConnections,
 }) => {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -111,7 +115,7 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
     const rec = new Ctor();
     rec.continuous = false;
     rec.interimResults = false;
-    rec.lang = 'en-US';
+    rec.lang = speechAccent || 'en-US';
     const baseText = input.trim();
 
     rec.onresult = (e) => {
@@ -141,6 +145,18 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
   const sendMessage = async (overrideText?: string) => {
     const textToSend = (overrideText ?? input).trim();
     if ((!textToSend && attachments.length === 0) || isStreaming) return;
+
+    const lower = textToSend.toLowerCase();
+    if (
+      onOpenConnections &&
+      (lower.includes('connect my accounts') ||
+        lower.includes('open connections') ||
+        lower.includes('connect accounts'))
+    ) {
+      if (overrideText === undefined) setInput('');
+      onOpenConnections();
+      return;
+    }
 
     setChatError(null);
     const currentAttachments = [...attachments];

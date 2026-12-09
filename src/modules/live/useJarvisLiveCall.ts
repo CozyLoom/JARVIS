@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CallState, ChatMessage, OrbMode, TranscriptLine } from '../../types/jarvis';
+import { CallState, ChatMessage, EnglishAccent, OrbMode, TranscriptLine } from '../../types/jarvis';
 import { getApiBaseUrl, getWsBaseUrl, streamJarvisChat } from '../chat/chatStore';
 
 function float32ToInt16Base64(float32: Float32Array): string {
@@ -84,9 +84,10 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecLike) | null {
 export function useJarvisLiveCall(opts: {
   voiceName: string;
   userName: string;
+  speechAccent: EnglishAccent;
   onSaveCallRecord: (record: ChatMessage) => void;
 }) {
-  const { voiceName, userName, onSaveCallRecord } = opts;
+  const { voiceName, userName, speechAccent, onSaveCallRecord } = opts;
 
   const [callState, setCallState] = useState<CallState>('idle');
   const [orbMode, setOrbMode] = useState<OrbMode>('idle');
@@ -440,6 +441,14 @@ export function useJarvisLiveCall(opts: {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(replyText);
+        const targetLang = speechAccent || 'en-US';
+        utter.lang = targetLang;
+        const voices = window.speechSynthesis.getVoices?.() ?? [];
+        const englishVoice =
+          voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('en-')) ||
+          voices.find((v) => v.lang.toLowerCase() === 'en');
+        if (englishVoice) utter.voice = englishVoice;
         utter.rate = 1.04;
         utter.pitch = 1.0;
         utter.onstart = () => {
@@ -533,7 +542,7 @@ export function useJarvisLiveCall(opts: {
       const rec = new RecCtor();
       rec.continuous = false;
       rec.interimResults = false;
-      rec.lang = 'en-US';
+      rec.lang = speechAccent || 'en-US';
       fallbackRecRef.current = rec;
 
       let heardFinal = '';
@@ -572,7 +581,7 @@ export function useJarvisLiveCall(opts: {
 
     scheduleListen(150);
     return true;
-  }, [appendTranscriptChunk, userName]);
+  }, [appendTranscriptChunk, speechAccent, userName]);
 
   const startCall = useCallback(async () => {
     if (callStateRef.current === 'connecting' || callStateRef.current === 'connected') {
@@ -682,6 +691,7 @@ export function useJarvisLiveCall(opts: {
     const params = new URLSearchParams({
       voice: voiceName,
       name: userName,
+      accent: speechAccent || 'en-US',
     });
     const ws = new WebSocket(`${getWsBaseUrl()}/api/jarvis/live?${params.toString()}`);
     wsRef.current = ws;
@@ -917,6 +927,7 @@ export function useJarvisLiveCall(opts: {
     cleanupResources,
     endCall,
     scheduleOutputAudio,
+    speechAccent,
     startHttpVoiceTurnMode,
     stopQueuedOutputAudio,
     userName,
