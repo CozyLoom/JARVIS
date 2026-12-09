@@ -58,6 +58,8 @@ export async function readAttachmentFile(file: File): Promise<ChatAttachment> {
   });
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
 export async function streamJarvisChat(opts: {
   messages: Array<{
     role: 'user' | 'jarvis';
@@ -68,7 +70,7 @@ export async function streamJarvisChat(opts: {
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<void> {
-  const res = await fetch('/api/jarvis/chat', {
+  const res = await fetch(`${API_BASE}/api/jarvis/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -79,14 +81,24 @@ export async function streamJarvisChat(opts: {
   });
 
   if (!res.ok) {
-    let errText = 'Could not reach JARVIS.';
+    let errText =
+      res.status === 404 || res.status === 405
+        ? 'The JARVIS server backend is not running on this static host. Open the live app server URL to chat with JARVIS.'
+        : 'Could not reach JARVIS.';
     try {
       const data = (await res.json()) as { error?: string };
       if (data.error) errText = data.error;
     } catch {
-      // ignore
+      // ignore non-JSON error bodies (e.g., GitHub Pages 404 HTML)
     }
     throw new Error(errText);
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('text/event-stream')) {
+    throw new Error(
+      'The JARVIS server backend is not available on this host. Open the live app server URL to chat.'
+    );
   }
 
   const reader = res.body?.getReader();
