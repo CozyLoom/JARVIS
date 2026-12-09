@@ -28,7 +28,6 @@ interface CallScreenProps {
   onToggleMute: () => void;
   onToggleSpeaker: () => void;
   onClearError: () => void;
-  onOpenSettings?: () => void;
 }
 
 function formatTimer(seconds: number): string {
@@ -53,7 +52,6 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   onToggleMute,
   onToggleSpeaker,
   onClearError,
-  onOpenSettings,
 }) => {
   const [showCaptions, setShowCaptions] = useState(true);
   const captionsBoxRef = useRef<HTMLDivElement | null>(null);
@@ -66,10 +64,6 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }, [transcript]);
 
   const inCall = callState === 'connected' || callState === 'connecting';
-  const showSettingsShortcut =
-    Boolean(onOpenSettings) &&
-    Boolean(errorMessage) &&
-    /settings|server url|github pages|static/i.test(errorMessage || '');
 
   const statusText =
     callState === 'connecting'
@@ -154,18 +148,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
 
             {errorMessage && (
               <div className="rounded-2xl border border-rose-400/45 bg-rose-950/65 px-3.5 py-2 text-xs text-rose-100 flex items-start justify-between gap-2">
-                <div className="space-y-1.5">
-                  <p className="leading-snug">{errorMessage}</p>
-                  {showSettingsShortcut && (
-                    <button
-                      type="button"
-                      onClick={onOpenSettings}
-                      className="inline-flex items-center rounded-xl border border-[#4FC3FF]/50 bg-[#050B1A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#4FC3FF] hover:bg-[#2F80FF]/25 cursor-pointer"
-                    >
-                      Open Settings
-                    </button>
-                  )}
-                </div>
+                <p className="leading-snug">{errorMessage}</p>
                 <button
                   type="button"
                   onClick={onClearError}

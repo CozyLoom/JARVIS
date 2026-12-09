@@ -1,11 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, ChevronRight, Link2, Loader2, Trash2, Volume2, X } from 'lucide-react';
-import {
-  checkJarvisServerHealth,
-  getSavedServerUrl,
-  saveServerUrl,
-} from '../modules/chat/chatStore';
+import { JARVIS_BACKEND_URL } from '../config/jarvisConfig';
+import { testJarvisBackendConnection } from '../modules/ai/geminiBackendClient';
 import { QUICK_EASE, prefersReducedMotion } from '../modules/theme/blueTheme';
 import { ENGLISH_ACCENT_OPTIONS, JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
 import { PWAInstallButton } from './PWABannerControls';
@@ -16,7 +13,6 @@ interface SettingsModalProps {
   onChangeSettings: (next: JarvisSettings) => void;
   onClearHistory: () => void;
   onOpenConnections: () => void;
-  onServerUrlChanged?: () => void;
   onClose: () => void;
 }
 
@@ -26,27 +22,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeSettings,
   onClearHistory,
   onOpenConnections,
-  onServerUrlChanged,
   onClose,
 }) => {
   const reduced = prefersReducedMotion();
   const [confirmClear, setConfirmClear] = useState(false);
-  const [serverUrl, setServerUrl] = useState(() => getSavedServerUrl());
-  const [testingServer, setTestingServer] = useState(false);
-  const [serverStatus, setServerStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  const [testingBackend, setTestingBackend] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<{ ok: boolean; message: string } | null>(null);
 
-  const isGitHubPages =
-    typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
-
-  const handleTestServer = async () => {
-    setTestingServer(true);
-    setServerStatus(null);
-    const result = await checkJarvisServerHealth(serverUrl);
-    setServerStatus(result);
-    setTestingServer(false);
-    if (result.ok) {
-      onServerUrlChanged?.();
-    }
+  const handleTestBackend = async () => {
+    setTestingBackend(true);
+    setBackendStatus(null);
+    const result = await testJarvisBackendConnection();
+    setBackendStatus(result);
+    setTestingBackend(false);
   };
 
   return (
@@ -162,46 +150,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          {/* Optional Backend Server URL (for GitHub Pages / static hosts) */}
+          {/* Configured AI Backend */}
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-[#EAF4FF]/75">
-              Server URL (optional — for GitHub Pages)
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="url"
-                value={serverUrl}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setServerUrl(val);
-                  setServerStatus(null);
-                  saveServerUrl(val);
-                  onServerUrlChanged?.();
-                }}
-                placeholder="https://your-jarvis-server.example.com"
-                className="flex-1 min-w-0 rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-3.5 py-2.5 text-xs text-[#EAF4FF] placeholder:text-[#EAF4FF]/40 focus:border-[#4FC3FF] focus:outline-none min-h-[44px]"
-              />
+            <span className="block text-xs font-medium text-[#EAF4FF]/75">
+              JARVIS Backend
+            </span>
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-3.5 py-2.5 min-h-[44px]">
+              <span className="text-xs text-[#EAF4FF]/80 truncate">{JARVIS_BACKEND_URL}</span>
               <button
                 type="button"
-                disabled={testingServer}
-                onClick={() => void handleTestServer()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-[#4FC3FF]/35 bg-[#2F80FF]/20 px-3.5 text-xs font-semibold text-[#EAF4FF] hover:bg-[#2F80FF]/35 disabled:opacity-50 min-h-[44px] shrink-0 cursor-pointer"
+                disabled={testingBackend}
+                onClick={() => void handleTestBackend()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#4FC3FF]/35 bg-[#2F80FF]/20 px-3 py-1.5 text-xs font-semibold text-[#EAF4FF] hover:bg-[#2F80FF]/35 disabled:opacity-50 shrink-0 cursor-pointer"
               >
-                {testingServer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Test'}
+                {testingBackend ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Test'}
               </button>
             </div>
-            {serverStatus && (
+            {backendStatus && (
               <p
                 className={`text-[11px] leading-snug ${
-                  serverStatus.ok ? 'text-emerald-300' : 'text-amber-300'
+                  backendStatus.ok ? 'text-emerald-300' : 'text-amber-300'
                 }`}
               >
-                {serverStatus.message}
-              </p>
-            )}
-            {isGitHubPages && !serverUrl && !serverStatus && (
-              <p className="text-[11px] text-[#EAF4FF]/60 leading-snug">
-                GitHub Pages hosts only the interface. Paste a public JARVIS server URL above, or open your live AI Studio app link.
+                {backendStatus.message}
               </p>
             )}
           </div>

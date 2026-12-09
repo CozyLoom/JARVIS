@@ -147,7 +147,6 @@ export function App() {
             onToggleMute={liveCall.toggleMute}
             onToggleSpeaker={liveCall.toggleSpeaker}
             onClearError={liveCall.clearError}
-            onOpenSettings={() => setShowSettings(true)}
           />
         ) : (
           <MessagesScreen
@@ -157,7 +156,6 @@ export function App() {
             onAppendMessage={handleAppendMessage}
             onUpdateMessageText={handleUpdateMessageText}
             onOpenConnections={() => setShowConnections(true)}
-            onOpenSettings={() => setShowSettings(true)}
           />
         )}
       </main>
@@ -207,7 +205,6 @@ export function App() {
             setShowSettings(false);
             setShowConnections(true);
           }}
-          onServerUrlChanged={liveCall.clearError}
           onClose={() => setShowSettings(false)}
         />
       )}

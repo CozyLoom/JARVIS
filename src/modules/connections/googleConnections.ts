@@ -8,7 +8,6 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../../firebase-applet-config.json';
 import { GoogleServiceId } from '../../types/jarvis';
-import { getApiBaseUrl } from '../chat/chatStore';
 
 const firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
@@ -116,16 +115,6 @@ export async function resolveGoogleClientId(): Promise<string> {
   if (customClientIdOverride) return customClientIdOverride;
   const envClient = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
   if (envClient) return envClient;
-
-  try {
-    const res = await fetch(`${getApiBaseUrl()}/api/connections/config`);
-    if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-      const data = (await res.json()) as { googleClientId?: string };
-      if (data.googleClientId) return data.googleClientId.trim();
-    }
-  } catch {
-    // fallback to firebase config below
-  }
 
   const fbClient = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId || '';
   return fbClient.trim();

@@ -1,4 +1,9 @@
-import { ChatAttachment, ChatMessage } from '../../types/jarvis';
+import { ChatAttachment, ChatMessage, EnglishAccent, TranscriptLine } from '../../types/jarvis';
+import { callGeminiBackend, GeminiContent, GeminiPart } from '../ai/geminiBackendClient';
+import {
+  buildChatSystemInstruction,
+  buildVoiceCallSystemInstruction,
+} from '../ai/jarvisPrompts';
 
 const LS_CHAT_HISTORY = 'jarvis_chat_history_v2';
 
@@ -58,73 +63,47 @@ export async function readAttachmentFile(file: File): Promise<ChatAttachment> {
   });
 }
 
-const LS_SERVER_URL = 'jarvis_server_url_v1';
+function toGeminiContents(
+  messages: Array<{
+    role: 'user' | 'jarvis';
+    text: string;
+    attachments?: Array<{ name: string; mimeType: string; data?: string }>;
+  }>
+): GeminiContent[] {
+  const trimmed = messages.slice(-24);
+  const contents: GeminiContent[] = [];
 
-export function getSavedServerUrl(): string {
-  try {
-    return (localStorage.getItem(LS_SERVER_URL) || '').trim().replace(/\/+$/, '');
-  } catch {
-    return '';
-  }
-}
+  for (const msg of trimmed) {
+    const parts: GeminiPart[] = [];
 
-export function saveServerUrl(url: string): void {
-  try {
-    const clean = url.trim().replace(/\/+$/, '');
-    if (clean) {
-      localStorage.setItem(LS_SERVER_URL, clean);
-    } else {
-      localStorage.removeItem(LS_SERVER_URL);
-    }
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function getApiBaseUrl(): string {
-  const saved = getSavedServerUrl();
-  if (saved) return saved;
-  return (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-}
-
-export function getWsBaseUrl(): string {
-  const apiBase = getApiBaseUrl();
-  if (apiBase) {
-    return apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
-  }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}`;
-}
-
-export async function checkJarvisServerHealth(customUrl?: string): Promise<{
-  ok: boolean;
-  message: string;
-}> {
-  const base =
-    customUrl !== undefined
-      ? customUrl.trim().replace(/\/+$/, '')
-      : getApiBaseUrl();
-
-  try {
-    const res = await fetch(`${base}/api/health`);
-    const ct = res.headers.get('content-type') || '';
-    if (res.ok && ct.includes('application/json')) {
-      const data = (await res.json()) as { ok?: boolean };
-      if (data.ok) {
-        return { ok: true, message: 'Connected to JARVIS server.' };
+    if (msg.attachments && msg.attachments.length > 0) {
+      for (const att of msg.attachments) {
+        if (att.data && att.mimeType) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.data,
+            },
+          });
+        } else if (att.name) {
+          parts.push({ text: `[Attached file: ${att.name}]` });
+        }
       }
     }
-    return {
-      ok: false,
-      message:
-        'No JARVIS server responded at this address. Static hosts like GitHub Pages do not run the backend.',
-    };
-  } catch {
-    return {
-      ok: false,
-      message: 'Could not reach that server URL. Check the address and try again.',
-    };
+
+    if (msg.text && msg.text.trim()) {
+      parts.push({ text: msg.text.trim() });
+    }
+
+    if (parts.length === 0) continue;
+
+    contents.push({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts,
+    });
   }
+
+  return contents;
 }
 
 export async function streamJarvisChat(opts: {
@@ -135,72 +114,54 @@ export async function streamJarvisChat(opts: {
   }>;
   userName?: string;
   voiceMode?: boolean;
+  speechAccent?: EnglishAccent;
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<void> {
-  const res = await fetch(`${getApiBaseUrl()}/api/jarvis/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messages: opts.messages,
-      userName: opts.userName,
-      voiceMode: opts.voiceMode,
-    }),
+  const contents = toGeminiContents(opts.messages);
+  if (contents.length === 0) {
+    throw new Error('Message content cannot be empty.');
+  }
+
+  const systemPrompt = opts.voiceMode
+    ? buildVoiceCallSystemInstruction(opts.userName, opts.speechAccent)
+    : buildChatSystemInstruction(opts.userName);
+
+  const reply = await callGeminiBackend({
+    body: {
+      systemInstruction: {
+        parts: [{ text: systemPrompt }],
+      },
+      contents,
+    },
     signal: opts.signal,
   });
 
-  if (!res.ok) {
-    let errText =
-      res.status === 404 || res.status === 405
-        ? 'GitHub Pages only hosts the screen — no JARVIS backend is connected. Open your live app URL or set a Server URL in Settings.'
-        : 'Could not reach JARVIS.';
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) errText = data.error;
-    } catch {
-      // ignore non-JSON error bodies (e.g., GitHub Pages 404 HTML)
-    }
-    throw new Error(errText);
+  opts.onDelta(reply);
+}
+
+export async function summarizeCallTranscript(
+  transcript: TranscriptLine[]
+): Promise<string> {
+  if (!transcript || transcript.length === 0) {
+    return 'Brief voice call with JARVIS.';
   }
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('text/event-stream')) {
-    throw new Error(
-      'GitHub Pages only hosts the screen — no JARVIS backend is connected. Open your live app URL or set a Server URL in Settings.'
-    );
-  }
+  const lines = transcript
+    .map((t) => `${t.speaker === 'user' ? 'User' : 'JARVIS'}: ${t.text}`)
+    .join('\n')
+    .slice(0, 6000);
 
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error('Streaming is unavailable in this browser.');
+  const prompt = `Write ONE short, plain-English sentence (maximum 18 words) summarizing what was discussed in this call. Do not use quotes or bullet points.\n\nTranscript:\n${lines}`;
 
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
-
-    for (const evt of events) {
-      for (const line of evt.split('\n')) {
-        if (!line.startsWith('data: ')) continue;
-        const jsonStr = line.slice(6).trim();
-        if (!jsonStr) continue;
-        const payload = JSON.parse(jsonStr) as {
-          delta?: string;
-          done?: boolean;
-          error?: string;
-        };
-        if (payload.error) {
-          throw new Error(payload.error);
-        }
-        if (payload.delta) {
-          opts.onDelta(payload.delta);
-        }
-      }
-    }
+  try {
+    return await callGeminiBackend({
+      body: {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 64 },
+      },
+    });
+  } catch {
+    return 'Voice call with JARVIS.';
   }
 }
