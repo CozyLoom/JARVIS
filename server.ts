@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   GoogleGenAI,
   InteractionStatus,
-  LiveServerMessage,
+  type LiveServerMessage,
   Modality,
   ThinkingLevel,
 } from '@google/genai';
@@ -15,14 +15,14 @@ import {
   buildChatSystemInstruction,
   buildLiveSystemInstruction,
   createChatStream,
-  EnglishAccent,
-  IncomingChatMessage,
+  type EnglishAccent,
+  type IncomingChatMessage,
   isHydrogenInCooldown,
   isQuotaError,
   markHydrogenQuotaExhausted,
   summarizeCallTranscript,
   toGeminiContents,
-  TranscriptEntry,
+  type TranscriptEntry,
 } from './server/jarvisLiveAndChat.ts';
 
 const __filename = fileURLToPath(import.meta.url);

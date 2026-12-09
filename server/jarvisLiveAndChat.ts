@@ -1,4 +1,4 @@
-import { Content, GoogleGenAI, Part, ThinkingLevel } from '@google/genai';
+import { type Content, GoogleGenAI, type Part, ThinkingLevel } from '@google/genai';
 
 export interface IncomingChatMessage {
   role: 'user' | 'jarvis';
