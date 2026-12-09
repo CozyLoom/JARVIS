@@ -38,10 +38,10 @@ export const CallOrb: React.FC<CallOrbProps> = ({
       : 0.08;
 
   return (
-    <div className="relative flex items-center justify-center h-40 w-40 sm:h-52 sm:w-52 select-none">
+    <div className="relative flex items-center justify-center h-32 w-32 sm:h-48 sm:w-48 select-none">
       {/* Outer Voice Ripple Halo (Listening) */}
       <div
-        className="absolute inset-2 rounded-full border border-[#4FC3FF]/45 transition-transform duration-100 pointer-events-none"
+        className="absolute inset-1.5 sm:inset-2 rounded-full border border-[#4FC3FF]/45 transition-transform duration-100 pointer-events-none"
         style={{
           transform: `scale(${rippleScale})`,
           opacity: rippleOpacity,
@@ -51,7 +51,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
 
       {/* Secondary Ambient Ring */}
       <div
-        className={`absolute inset-4 rounded-full border transition-all duration-200 pointer-events-none ${
+        className={`absolute inset-3 sm:inset-4 rounded-full border transition-all duration-200 pointer-events-none ${
           isConnected
             ? 'border-[#4FC3FF]/40'
             : 'border-[#2F80FF]/25'
@@ -66,7 +66,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
         <motion.div
           animate={reduced ? undefined : { rotate: 360 }}
           transition={{ repeat: Infinity, duration: 2.2, ease: 'linear' }}
-          className="absolute inset-3 rounded-full border-2 border-transparent border-t-[#4FC3FF] border-r-[#2F80FF]/70 pointer-events-none"
+          className="absolute inset-2.5 sm:inset-3 rounded-full border-2 border-transparent border-t-[#4FC3FF] border-r-[#2F80FF]/70 pointer-events-none"
         />
       )}
 
@@ -84,7 +84,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
             ? { repeat: Infinity, duration: 3.6, ease: 'easeInOut' }
             : { duration: 0.08 }
         }
-        className="relative flex h-32 w-32 sm:h-40 sm:w-40 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
+        className="relative flex h-24 w-24 sm:h-36 sm:w-36 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
         style={{
           background:
             'radial-gradient(circle at 35% 30%, rgba(79, 195, 255, 0.52) 0%, rgba(47, 128, 255, 0.34) 48%, rgba(5, 11, 26, 0.94) 100%)',
@@ -95,11 +95,11 @@ export const CallOrb: React.FC<CallOrbProps> = ({
       >
         {/* Inner Speaking Waveform */}
         {orbMode === 'speaking' ? (
-          <div className="flex items-center justify-center gap-1 h-16 px-4" aria-hidden="true">
+          <div className="flex items-center justify-center gap-1 h-12 sm:h-16 px-3 sm:px-4" aria-hidden="true">
             {outputBars.map((level, idx) => (
               <span
                 key={idx}
-                className="w-1.5 rounded-full bg-[#EAF4FF] transition-all duration-75"
+                className="w-1 sm:w-1.5 rounded-full bg-[#EAF4FF] transition-all duration-75"
                 style={{
                   height: `${Math.round(14 + (reduced ? 0.35 : level) * 44)}%`,
                   opacity: 0.72 + level * 0.28,
@@ -109,7 +109,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
             ))}
           </div>
         ) : (
-          <div className="h-20 w-20 rounded-full bg-[#4FC3FF]/20 blur-xl pointer-events-none" />
+          <div className="h-14 w-14 sm:h-20 sm:w-20 rounded-full bg-[#4FC3FF]/20 blur-xl pointer-events-none" />
         )}
       </motion.div>
     </div>

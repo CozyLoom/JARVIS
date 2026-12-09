@@ -20,6 +20,7 @@ interface MessagesScreenProps {
   onAppendMessage: (msg: ChatMessage) => void;
   onUpdateMessageText: (id: string, text: string) => void;
   onOpenConnections?: () => void;
+  onOpenSettings?: () => void;
 }
 
 interface SpeechRecLike {
@@ -54,6 +55,7 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
   onAppendMessage,
   onUpdateMessageText,
   onOpenConnections,
+  onOpenSettings,
 }) => {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -400,13 +402,24 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
       {/* Bottom Composer */}
       <div className="pt-2 space-y-2">
         {chatError && (
-          <div className="rounded-2xl border border-rose-400/40 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-100 flex items-center justify-between gap-2">
-            <span>{chatError}</span>
+          <div className="rounded-2xl border border-rose-400/40 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-100 flex items-start justify-between gap-2">
+            <div className="space-y-1.5">
+              <p className="leading-snug">{chatError}</p>
+              {onOpenSettings && /settings|server url|github pages|static/i.test(chatError) && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center rounded-xl border border-[#4FC3FF]/50 bg-[#050B1A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#4FC3FF] hover:bg-[#2F80FF]/25 cursor-pointer"
+                >
+                  Open Settings
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setChatError(null)}
               aria-label="Dismiss error"
-              className="text-rose-200 hover:text-white cursor-pointer"
+              className="text-rose-200 hover:text-white cursor-pointer shrink-0 pt-0.5"
             >
               <X className="h-4 w-4" />
             </button>

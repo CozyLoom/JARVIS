@@ -791,7 +791,7 @@ export function useJarvisLiveCall(opts: {
         setCallState('error');
         setOrbMode('idle');
         setErrorMessage(
-          'No JARVIS server is running on this static page (such as GitHub Pages). Open your live JARVIS app URL, or enter your Server URL in Settings.'
+          'GitHub Pages only hosts the screen — no JARVIS backend is connected. Open your live app URL or set a Server URL in Settings.'
         );
       } catch {
         cleanupResources();

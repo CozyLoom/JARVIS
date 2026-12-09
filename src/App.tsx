@@ -96,7 +96,7 @@ export function App() {
     <div className="jarvis-bg h-dvh overflow-hidden text-[#EAF4FF] flex flex-col">
       {/* Top Bar: JARVIS Title + Glowing Online Dot + Settings Gear */}
       <header className="shrink-0 z-20 border-b border-[#4FC3FF]/15 bg-[#050B1A]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2.5">
+        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2 sm:py-2.5">
           <div className="flex items-center gap-2.5">
             <h1 className="font-display text-xl font-bold tracking-[0.16em] text-[#EAF4FF]">
               JARVIS
@@ -147,6 +147,7 @@ export function App() {
             onToggleMute={liveCall.toggleMute}
             onToggleSpeaker={liveCall.toggleSpeaker}
             onClearError={liveCall.clearError}
+            onOpenSettings={() => setShowSettings(true)}
           />
         ) : (
           <MessagesScreen
@@ -156,6 +157,7 @@ export function App() {
             onAppendMessage={handleAppendMessage}
             onUpdateMessageText={handleUpdateMessageText}
             onOpenConnections={() => setShowConnections(true)}
+            onOpenSettings={() => setShowSettings(true)}
           />
         )}
       </main>
@@ -205,6 +207,7 @@ export function App() {
             setShowSettings(false);
             setShowConnections(true);
           }}
+          onServerUrlChanged={liveCall.clearError}
           onClose={() => setShowSettings(false)}
         />
       )}

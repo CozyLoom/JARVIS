@@ -96,6 +96,37 @@ export function getWsBaseUrl(): string {
   return `${proto}//${window.location.host}`;
 }
 
+export async function checkJarvisServerHealth(customUrl?: string): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const base =
+    customUrl !== undefined
+      ? customUrl.trim().replace(/\/+$/, '')
+      : getApiBaseUrl();
+
+  try {
+    const res = await fetch(`${base}/api/health`);
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const data = (await res.json()) as { ok?: boolean };
+      if (data.ok) {
+        return { ok: true, message: 'Connected to JARVIS server.' };
+      }
+    }
+    return {
+      ok: false,
+      message:
+        'No JARVIS server responded at this address. Static hosts like GitHub Pages do not run the backend.',
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'Could not reach that server URL. Check the address and try again.',
+    };
+  }
+}
+
 export async function streamJarvisChat(opts: {
   messages: Array<{
     role: 'user' | 'jarvis';
@@ -121,7 +152,7 @@ export async function streamJarvisChat(opts: {
   if (!res.ok) {
     let errText =
       res.status === 404 || res.status === 405
-        ? 'No JARVIS server is running on this static page. Open your live JARVIS app URL or set a Server URL in Settings.'
+        ? 'GitHub Pages only hosts the screen — no JARVIS backend is connected. Open your live app URL or set a Server URL in Settings.'
         : 'Could not reach JARVIS.';
     try {
       const data = (await res.json()) as { error?: string };
@@ -135,7 +166,7 @@ export async function streamJarvisChat(opts: {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('text/event-stream')) {
     throw new Error(
-      'No JARVIS server is available on this host. Open your live JARVIS app URL or set a Server URL in Settings.'
+      'GitHub Pages only hosts the screen — no JARVIS backend is connected. Open your live app URL or set a Server URL in Settings.'
     );
   }
 

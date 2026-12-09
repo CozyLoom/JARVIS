@@ -28,6 +28,7 @@ interface CallScreenProps {
   onToggleMute: () => void;
   onToggleSpeaker: () => void;
   onClearError: () => void;
+  onOpenSettings?: () => void;
 }
 
 function formatTimer(seconds: number): string {
@@ -52,6 +53,7 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   onToggleMute,
   onToggleSpeaker,
   onClearError,
+  onOpenSettings,
 }) => {
   const [showCaptions, setShowCaptions] = useState(true);
   const captionsBoxRef = useRef<HTMLDivElement | null>(null);
@@ -64,6 +66,10 @@ export const CallScreen: React.FC<CallScreenProps> = ({
   }, [transcript]);
 
   const inCall = callState === 'connected' || callState === 'connecting';
+  const showSettingsShortcut =
+    Boolean(onOpenSettings) &&
+    Boolean(errorMessage) &&
+    /settings|server url|github pages|static/i.test(errorMessage || '');
 
   const statusText =
     callState === 'connecting'
@@ -81,92 +87,106 @@ export const CallScreen: React.FC<CallScreenProps> = ({
       : 'Tap Call JARVIS to talk';
 
   return (
-    <div className="flex flex-col items-center justify-between h-full overflow-y-auto gap-2 py-2 px-1">
-      {/* Top Call Header: Name + Timer + Status */}
-      <div className="text-center space-y-0.5 pt-1 shrink-0">
-        <h2 className="font-display text-lg sm:text-2xl font-bold tracking-[0.16em] text-[#EAF4FF]">
+    <div className="flex flex-col items-center h-full min-h-0 px-1 py-1 sm:py-2 gap-1.5 sm:gap-2">
+      {/* Pinned Top Call Header: Name + Timer + Status (never clips on small viewports) */}
+      <div className="text-center space-y-0.5 shrink-0">
+        <h2 className="font-display text-sm sm:text-xl font-bold tracking-[0.16em] text-[#EAF4FF] leading-tight">
           JARVIS
         </h2>
-        <p className="font-display text-base sm:text-xl font-semibold tabular-nums text-[#4FC3FF]">
+        <p className="font-display text-base sm:text-xl font-semibold tabular-nums text-[#4FC3FF] leading-tight">
           {inCall ? formatTimer(elapsedSec) : '00:00'}
         </p>
-        <p className="text-xs sm:text-sm text-[#EAF4FF]/70">{statusText}</p>
+        <p className="text-xs sm:text-sm text-[#EAF4FF]/70 leading-tight">{statusText}</p>
       </div>
 
-      {/* Center Reactive Orb */}
-      <div className="flex flex-col items-center shrink-0">
-        <CallOrb
-          callState={callState}
-          orbMode={orbMode}
-          micLevel={micLevel}
-          outputBars={outputBars}
-          isMuted={isMuted}
-        />
-      </div>
+      {/* Scroll-safe Center Area: Orb + Captions + Optional Error Banner */}
+      <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center">
+        <div className="my-auto flex w-full max-w-md flex-col items-center gap-2 sm:gap-3 py-1">
+          <div className="flex flex-col items-center shrink-0">
+            <CallOrb
+              callState={callState}
+              orbMode={orbMode}
+              micLevel={micLevel}
+              outputBars={outputBars}
+              isMuted={isMuted}
+            />
+          </div>
 
-      {/* Live Captions + Toggle */}
-      <div className="w-full max-w-md space-y-2 shrink-0">
-        <div className="flex items-center justify-center">
-          <button
-            type="button"
-            onClick={() => setShowCaptions((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#4FC3FF]/25 bg-[#0D1B3A]/70 px-3.5 py-1.5 text-xs font-medium text-[#EAF4FF]/80 hover:border-[#4FC3FF] hover:text-white transition-colors min-h-[36px] cursor-pointer"
-          >
-            <Captions className="h-3.5 w-3.5 text-[#4FC3FF]" />
-            {showCaptions ? 'Hide captions' : 'Show captions'}
-          </button>
-        </div>
+          <div className="w-full space-y-1.5 sm:space-y-2 shrink-0">
+            <div className="flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setShowCaptions((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#4FC3FF]/25 bg-[#0D1B3A]/70 px-3.5 py-1 text-xs font-medium text-[#EAF4FF]/80 hover:border-[#4FC3FF] hover:text-white transition-colors min-h-[32px] sm:min-h-[36px] cursor-pointer"
+              >
+                <Captions className="h-3.5 w-3.5 text-[#4FC3FF]" />
+                {showCaptions ? 'Hide captions' : 'Show captions'}
+              </button>
+            </div>
 
-        {showCaptions && (
-          <div
-            ref={captionsBoxRef}
-            className="glass-panel rounded-3xl px-4 py-2.5 h-20 sm:h-24 overflow-y-auto text-sm space-y-1.5"
-          >
-            {transcript.length === 0 ? (
-              <p className="text-center text-xs text-[#EAF4FF]/50 pt-4 sm:pt-5">
-                {inCall
-                  ? 'Live captions will appear here as you speak...'
-                  : 'Start a call to see live captions.'}
-              </p>
-            ) : (
-              transcript.slice(-12).map((line) => (
-                <p key={line.id} className="leading-snug">
-                  <span
-                    className={`font-semibold mr-1.5 ${
-                      line.speaker === 'user' ? 'text-[#4FC3FF]' : 'text-[#EAF4FF]'
-                    }`}
-                  >
-                    {line.speaker === 'user' ? 'You:' : 'JARVIS:'}
-                  </span>
-                  <span className="text-[#EAF4FF]/85">{line.text}</span>
-                </p>
-              ))
+            {showCaptions && (
+              <div
+                ref={captionsBoxRef}
+                className="glass-panel rounded-3xl px-4 py-2 h-16 sm:h-24 overflow-y-auto text-sm space-y-1.5"
+              >
+                {transcript.length === 0 ? (
+                  <p className="text-center text-xs text-[#EAF4FF]/50 pt-3 sm:pt-5">
+                    {inCall
+                      ? 'Live captions will appear here as you speak...'
+                      : 'Start a call to see live captions.'}
+                  </p>
+                ) : (
+                  transcript.slice(-12).map((line) => (
+                    <p key={line.id} className="leading-snug">
+                      <span
+                        className={`font-semibold mr-1.5 ${
+                          line.speaker === 'user' ? 'text-[#4FC3FF]' : 'text-[#EAF4FF]'
+                        }`}
+                      >
+                        {line.speaker === 'user' ? 'You:' : 'JARVIS:'}
+                      </span>
+                      <span className="text-[#EAF4FF]/85">{line.text}</span>
+                    </p>
+                  ))
+                )}
+              </div>
+            )}
+
+            {errorMessage && (
+              <div className="rounded-2xl border border-rose-400/45 bg-rose-950/65 px-3.5 py-2 text-xs text-rose-100 flex items-start justify-between gap-2">
+                <div className="space-y-1.5">
+                  <p className="leading-snug">{errorMessage}</p>
+                  {showSettingsShortcut && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="inline-flex items-center rounded-xl border border-[#4FC3FF]/50 bg-[#050B1A]/80 px-2.5 py-1 text-[11px] font-semibold text-[#4FC3FF] hover:bg-[#2F80FF]/25 cursor-pointer"
+                    >
+                      Open Settings
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClearError}
+                  aria-label="Dismiss error"
+                  className="shrink-0 text-rose-200 hover:text-white cursor-pointer pt-0.5"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             )}
           </div>
-        )}
-
-        {errorMessage && (
-          <div className="rounded-2xl border border-rose-400/45 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-100 flex items-start justify-between gap-2">
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              onClick={onClearError}
-              aria-label="Dismiss error"
-              className="shrink-0 text-rose-200 hover:text-white cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+        </div>
       </div>
 
-      {/* Call Action Controls */}
-      <div className="w-full max-w-md flex items-center justify-center pb-1 shrink-0">
+      {/* Pinned Bottom Call Action Controls */}
+      <div className="w-full max-w-md flex items-center justify-center pb-0.5 sm:pb-1 shrink-0">
         {!inCall ? (
           <button
             type="button"
             onClick={onStartCall}
-            className="flex h-16 w-full max-w-xs items-center justify-center gap-3 rounded-full bg-emerald-500 px-8 text-base font-bold text-[#050B1A] shadow-[0_0_28px_rgba(16,185,129,0.45)] hover:bg-emerald-400 active:scale-[0.98] transition-all cursor-pointer"
+            className="flex h-13 sm:h-16 w-full max-w-xs items-center justify-center gap-3 rounded-full bg-emerald-500 px-8 text-base font-bold text-[#050B1A] shadow-[0_0_28px_rgba(16,185,129,0.45)] hover:bg-emerald-400 active:scale-[0.98] transition-all cursor-pointer"
           >
             <Phone className="h-6 w-6" />
             Call JARVIS
