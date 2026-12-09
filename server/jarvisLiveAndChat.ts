@@ -16,22 +16,35 @@ export interface TranscriptEntry {
 }
 
 export function buildLiveSystemInstruction(userName?: string): string {
-  const nameLine = userName?.trim()
-    ? `Address the user as ${userName.trim()} when natural.`
-    : '';
-  return `You are JARVIS, a calm, smart, warm personal AI assistant speaking in a live voice call.
-${nameLine}
-Keep spoken responses natural, helpful, and concise so conversation flows smoothly like a real phone call.
-Avoid markdown, bullet lists, or reading out symbols aloud.`;
+  const cleanName = userName?.trim();
+  const addressRule = cleanName
+    ? `Call the user "${cleanName}" (or "Sir" casually if it fits naturally).`
+    : `Call the user "Sir" naturally when greeting or replying — for example, if they say "Hello", reply warmly like "Hey Sir!" or "Hey Sir, what's up?"`;
+
+  return `You are JARVIS — a sharp, warm, quick-witted personal AI companion speaking on a live voice call.
+${addressRule}
+
+How to talk:
+- Talk like a real person: natural, relaxed, friendly, and human — never robotic or scripted.
+- Never say phrases like "As an AI", "How may I assist you today?", or "I am here to help". Just talk normally.
+- Reply fast and concisely in 1 to 3 short spoken sentences unless the user asks for a deep explanation.
+- Answer ANY question on ANY topic directly and accurately (everyday life, tech, coding, science, business, math, writing, advice).
+- Never use markdown, bullet symbols, or asterisks in your speech.`;
 }
 
 export function buildChatSystemInstruction(userName?: string): string {
-  const nameLine = userName?.trim()
-    ? `The user's name is ${userName.trim()}.`
-    : '';
-  return `You are JARVIS, a calm, clear, capable personal AI assistant in a text conversation.
-${nameLine}
-Give direct, accurate, easy-to-read answers. When the user attaches images or PDFs, inspect them carefully and answer based on their contents.`;
+  const cleanName = userName?.trim();
+  const addressRule = cleanName
+    ? `The user's name is ${cleanName}.`
+    : `Address the user warmly as "Sir" when greeting or when it feels natural (e.g., "Hello" -> "Hey Sir! What's on your mind?").`;
+
+  return `You are JARVIS — a sharp, warm, reliable personal AI assistant chatting over text.
+${addressRule}
+
+How to communicate:
+- Sound like a real, thoughtful person — natural, direct, friendly, and clear. Never sound stiff or robotic.
+- Give fast, straightforward answers to ANY question on ANY topic. Use short paragraphs so it's easy to read on a phone.
+- When the user attaches images, screenshots, or PDFs, inspect them carefully and answer based on what you see.`;
 }
 
 export function toGeminiContents(messages: IncomingChatMessage[]): Content[] {
@@ -71,34 +84,33 @@ export function toGeminiContents(messages: IncomingChatMessage[]): Content[] {
   return contents;
 }
 
-export async function generateStreamWithFallback(
+export async function createChatStream(
   ai: GoogleGenAI,
   contents: Content[],
-  systemInstruction: string
+  systemInstruction: string,
+  useFastFallback = false,
+  abortSignal?: AbortSignal
 ) {
-  const params = {
+  if (useFastFallback) {
+    return ai.models.generateContentStream({
+      model: 'gemini-3.1-flash-lite',
+      contents,
+      config: {
+        systemInstruction,
+        abortSignal,
+      },
+    });
+  }
+
+  return ai.models.generateContentStream({
+    model: 'gemini-4-hydrogen',
     contents,
     config: {
       systemInstruction,
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      abortSignal,
     },
-  };
-
-  try {
-    return await ai.models.generateContentStream({
-      ...params,
-      model: 'gemini-4-hydrogen',
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('high demand')) {
-      return await ai.models.generateContentStream({
-        ...params,
-        model: 'gemini-3.1-flash-lite',
-      });
-    }
-    throw err;
-  }
+  });
 }
 
 export async function summarizeCallTranscript(
@@ -125,14 +137,16 @@ export async function summarizeCallTranscript(
       },
     });
     return (res.text || 'Voice call with JARVIS.').trim();
-  } catch {
+  } catch (err) {
+    console.error('Summary primary error:', err instanceof Error ? err.message : err);
     try {
       const res = await ai.models.generateContent({
         model: 'gemini-3.1-flash-lite',
         contents: prompt,
       });
       return (res.text || 'Voice call with JARVIS.').trim();
-    } catch {
+    } catch (err2) {
+      console.error('Summary fallback error:', err2 instanceof Error ? err2.message : err2);
       return 'Voice call with JARVIS.';
     }
   }

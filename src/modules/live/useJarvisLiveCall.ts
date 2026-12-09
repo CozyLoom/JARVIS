@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CallState, ChatMessage, OrbMode, TranscriptLine } from '../../types/jarvis';
+import { getApiBaseUrl, getWsBaseUrl } from '../chat/chatStore';
 
 function float32ToInt16Base64(float32: Float32Array): string {
   const buf = new ArrayBuffer(float32.length * 2);
@@ -266,7 +267,7 @@ export function useJarvisLiveCall(opts: {
       let summary = 'Brief voice call with JARVIS.';
       try {
         if (capturedLines.length > 0) {
-          const res = await fetch('/api/jarvis/summarize-call', {
+          const res = await fetch(`${getApiBaseUrl()}/api/jarvis/summarize-call`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -317,6 +318,7 @@ export function useJarvisLiveCall(opts: {
       callStateRef.current === 'connected' || callStateRef.current === 'connecting';
 
     cleanupResources();
+    callStateRef.current = 'idle';
     setCallState('idle');
     setOrbMode('idle');
     setElapsedSec(0);
@@ -338,6 +340,7 @@ export function useJarvisLiveCall(opts: {
     setIsMuted(false);
     setSpeakerOn(true);
     turnBoundaryRef.current = { speaker: null, closed: true };
+    callStateRef.current = 'connecting';
     setCallState('connecting');
     setOrbMode('thinking');
 
@@ -421,12 +424,11 @@ export function useJarvisLiveCall(opts: {
     mediaStreamRef.current = stream;
     void acquireWakeLock();
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const params = new URLSearchParams({
       voice: voiceName,
       name: userName,
     });
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/jarvis/live?${params.toString()}`);
+    const ws = new WebSocket(`${getWsBaseUrl()}/api/jarvis/live?${params.toString()}`);
     wsRef.current = ws;
 
     const source = inputCtx.createMediaStreamSource(stream);
@@ -481,6 +483,7 @@ export function useJarvisLiveCall(opts: {
 
         switch (msg.type) {
           case 'ready':
+            callStateRef.current = 'connected';
             setCallState('connected');
             setOrbMode('listening');
             break;
@@ -529,6 +532,7 @@ export function useJarvisLiveCall(opts: {
             break;
 
           case 'error':
+            callStateRef.current = 'error';
             setErrorMessage(msg.message || 'Voice call error.');
             cleanupResources();
             setCallState('error');
@@ -548,19 +552,52 @@ export function useJarvisLiveCall(opts: {
 
     ws.onerror = () => {
       if (callStateRef.current === 'connecting' || callStateRef.current === 'connected') {
-        setErrorMessage('Could not maintain live voice connection. Please try again.');
+        const wasConnecting = callStateRef.current === 'connecting';
+        callStateRef.current = 'error';
         cleanupResources();
         setCallState('error');
         setOrbMode('idle');
+        if (wasConnecting) {
+          void fetch(`${getApiBaseUrl()}/api/health`)
+            .then(async (r) => {
+              const ct = r.headers.get('content-type') || '';
+              if (!r.ok || !ct.includes('application/json')) {
+                setErrorMessage(
+                  'This static host (such as GitHub Pages) has no live voice server. Open the live JARVIS app URL to make voice calls.'
+                );
+              } else {
+                setErrorMessage('Live call could not connect. Please tap Call JARVIS to retry.');
+              }
+            })
+            .catch(() => {
+              setErrorMessage('Live call could not connect. Please check your connection and try again.');
+            });
+        } else {
+          setErrorMessage('Could not maintain live voice connection. Please try again.');
+        }
       }
     };
 
     ws.onclose = () => {
       if (callStateRef.current === 'connecting') {
-        setErrorMessage('Live call could not connect. Please try again.');
+        callStateRef.current = 'error';
         cleanupResources();
         setCallState('error');
         setOrbMode('idle');
+        void fetch(`${getApiBaseUrl()}/api/health`)
+          .then(async (r) => {
+            const ct = r.headers.get('content-type') || '';
+            if (!r.ok || !ct.includes('application/json')) {
+              setErrorMessage(
+                'This static host (such as GitHub Pages) has no live voice server. Open the live JARVIS app URL to make voice calls.'
+              );
+            } else {
+              setErrorMessage('Live call could not connect. Please tap Call JARVIS to retry.');
+            }
+          })
+          .catch(() => {
+            setErrorMessage('Live call could not connect. Please try again.');
+          });
       } else if (callStateRef.current === 'connected') {
         endCall();
       }

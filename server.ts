@@ -9,11 +9,12 @@ import {
   InteractionStatus,
   LiveServerMessage,
   Modality,
+  ThinkingLevel,
 } from '@google/genai';
 import {
   buildChatSystemInstruction,
   buildLiveSystemInstruction,
-  generateStreamWithFallback,
+  createChatStream,
   IncomingChatMessage,
   summarizeCallTranscript,
   toGeminiContents,
@@ -47,6 +48,18 @@ const liveAi = new GoogleGenAI({
 const app = express();
 app.use(express.json({ limit: '25mb' }));
 
+// Allow cross-origin requests from static deployments (e.g., GitHub Pages) when VITE_API_BASE_URL is configured
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+  next();
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'jarvis-live-and-chat' });
 });
@@ -78,32 +91,78 @@ app.post('/api/jarvis/chat', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
+  res.write(': ok\n\n');
 
-  try {
-    const stream = await generateStreamWithFallback(
-      ai,
-      contents,
-      buildChatSystemInstruction(userName)
-    );
+  let sentAnyDelta = false;
+  const sysPrompt = buildChatSystemInstruction(userName);
 
-    for await (const chunk of stream) {
-      const delta = chunk.text;
-      if (delta) {
-        res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+  const attempts: Array<{ fastFallback: boolean; timeoutMs: number }> = [
+    { fastFallback: false, timeoutMs: 12000 },
+    { fastFallback: true, timeoutMs: 10000 },
+  ];
+
+  let lastErr: unknown = null;
+  for (const attempt of attempts) {
+    try {
+      const stream = await createChatStream(
+        ai,
+        contents,
+        sysPrompt,
+        attempt.fastFallback,
+        AbortSignal.timeout(attempt.timeoutMs)
+      );
+      for await (const chunk of stream) {
+        const delta = chunk.text;
+        if (delta) {
+          sentAnyDelta = true;
+          res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+        }
       }
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+      return;
+    } catch (err) {
+      lastErr = err;
+      const raw = err instanceof Error ? err.message : String(err);
+      console.error(`Chat attempt (fallback=${attempt.fastFallback}) error:`, raw);
+      if (sentAnyDelta) break;
     }
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-    res.end();
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : 'Unable to reach JARVIS.';
-    console.error('Chat stream error:', raw);
-    const friendly =
-      raw.includes('503') || raw.includes('high demand')
-        ? 'AI service is briefly busy. Please try again in a moment.'
-        : 'Unable to get a response right now. Please try again.';
-    res.write(`data: ${JSON.stringify({ error: friendly })}\n\n`);
-    res.end();
   }
+
+  // Last-resort non-streaming generateContent if stream timed out or returned 503
+  if (!sentAnyDelta) {
+    try {
+      const single = await ai.models.generateContent({
+        model: 'gemini-3.1-flash-lite',
+        contents,
+        config: {
+          systemInstruction: sysPrompt,
+          abortSignal: AbortSignal.timeout(10000),
+        },
+      });
+      if (single.text) {
+        res.write(`data: ${JSON.stringify({ delta: single.text })}\n\n`);
+        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+        res.end();
+        return;
+      }
+    } catch (singleErr) {
+      lastErr = singleErr;
+      console.error(
+        'Non-stream chat error:',
+        singleErr instanceof Error ? singleErr.message : singleErr
+      );
+    }
+  }
+
+  const raw = lastErr instanceof Error ? lastErr.message : 'Unable to reach JARVIS.';
+  const isTransient =
+    raw.includes('503') || raw.includes('UNAVAILABLE') || raw.includes('high demand');
+  const friendly = isTransient
+    ? 'AI service is briefly busy. Please try again in a moment.'
+    : `Unable to get a response right now (${raw.slice(0, 120)}).`;
+  res.write(`data: ${JSON.stringify({ error: friendly })}\n\n`);
+  res.end();
 });
 
 // One-line call summary endpoint
@@ -148,6 +207,12 @@ async function startServer() {
 
     let session: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let isClosed = false;
+
+    const pingTimer = setInterval(() => {
+      if (!isClosed && clientWs.readyState === WebSocket.OPEN) {
+        clientWs.ping();
+      }
+    }, 25000);
 
     const sendToClient = (payload: Record<string, unknown>) => {
       if (!isClosed && clientWs.readyState === WebSocket.OPEN) {
@@ -227,12 +292,14 @@ async function startServer() {
       });
 
       if (isClosed) {
+        clearInterval(pingTimer);
         session.close();
         return;
       }
 
       sendToClient({ type: 'ready' });
     } catch (err) {
+      clearInterval(pingTimer);
       const msg = err instanceof Error ? err.message : 'Unable to start Gemini Live call.';
       console.error('Gemini Live connect failed:', msg);
       sendToClient({
@@ -262,6 +329,7 @@ async function startServer() {
 
     clientWs.on('close', () => {
       isClosed = true;
+      clearInterval(pingTimer);
       if (session) {
         try {
           session.close();

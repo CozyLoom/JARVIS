@@ -38,7 +38,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
       : 0.08;
 
   return (
-    <div className="relative flex items-center justify-center h-60 w-60 sm:h-64 sm:w-64 select-none">
+    <div className="relative flex items-center justify-center h-44 w-44 sm:h-56 sm:w-56 select-none">
       {/* Outer Voice Ripple Halo (Listening) */}
       <div
         className="absolute inset-2 rounded-full border border-[#4FC3FF]/45 transition-transform duration-100 pointer-events-none"
@@ -51,7 +51,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
 
       {/* Secondary Ambient Ring */}
       <div
-        className={`absolute inset-5 rounded-full border transition-all duration-200 pointer-events-none ${
+        className={`absolute inset-4 rounded-full border transition-all duration-200 pointer-events-none ${
           isConnected
             ? 'border-[#4FC3FF]/40'
             : 'border-[#2F80FF]/25'
@@ -66,7 +66,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
         <motion.div
           animate={reduced ? undefined : { rotate: 360 }}
           transition={{ repeat: Infinity, duration: 2.2, ease: 'linear' }}
-          className="absolute inset-4 rounded-full border-2 border-transparent border-t-[#4FC3FF] border-r-[#2F80FF]/70 pointer-events-none"
+          className="absolute inset-3 rounded-full border-2 border-transparent border-t-[#4FC3FF] border-r-[#2F80FF]/70 pointer-events-none"
         />
       )}
 
@@ -84,7 +84,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
             ? { repeat: Infinity, duration: 3.6, ease: 'easeInOut' }
             : { duration: 0.08 }
         }
-        className="relative flex h-44 w-44 sm:h-48 sm:w-48 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
+        className="relative flex h-36 w-36 sm:h-44 sm:w-44 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
         style={{
           background:
             'radial-gradient(circle at 35% 30%, rgba(79, 195, 255, 0.52) 0%, rgba(47, 128, 255, 0.34) 48%, rgba(5, 11, 26, 0.94) 100%)',

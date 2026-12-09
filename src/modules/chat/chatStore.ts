@@ -58,7 +58,18 @@ export async function readAttachmentFile(file: File): Promise<ChatAttachment> {
   });
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+export function getApiBaseUrl(): string {
+  return (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+}
+
+export function getWsBaseUrl(): string {
+  const apiBase = getApiBaseUrl();
+  if (apiBase) {
+    return apiBase.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}`;
+}
 
 export async function streamJarvisChat(opts: {
   messages: Array<{
@@ -70,7 +81,7 @@ export async function streamJarvisChat(opts: {
   onDelta: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/jarvis/chat`, {
+  const res = await fetch(`${getApiBaseUrl()}/api/jarvis/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

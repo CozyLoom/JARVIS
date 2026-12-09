@@ -61,11 +61,14 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
   const speechRef = useRef<SpeechRecLike | null>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = timelineRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages.length, typingOnly]);
 
   const handleAttachFiles = async (fileList: FileList | null) => {
@@ -243,7 +246,7 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
   return (
     <div className="flex flex-col h-[calc(100dvh-152px)] max-w-2xl mx-auto">
       {/* Chat Timeline */}
-      <div className="flex-1 overflow-y-auto px-1 py-2 space-y-3">
+      <div ref={timelineRef} className="flex-1 overflow-y-auto px-1 py-2 space-y-3">
         {messages.length === 0 && !typingOnly && (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
             <div className="glass-panel rounded-3xl p-6 max-w-sm space-y-2">
@@ -376,7 +379,6 @@ export const MessagesScreen: React.FC<MessagesScreenProps> = ({
           </div>
         )}
 
-        <div ref={bottomRef} />
       </div>
 
       {/* Bottom Composer */}
