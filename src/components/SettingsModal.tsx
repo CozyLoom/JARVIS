@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Check, ChevronRight, Link2, Loader2, Trash2, Volume2, X } from 'lucide-react';
-import { JARVIS_BACKEND_URL } from '../config/jarvisConfig';
-import { testJarvisBackendConnection } from '../modules/ai/geminiBackendClient';
+import { Check, ChevronRight, Link2, Trash2, Volume2, X } from 'lucide-react';
 import { QUICK_EASE, prefersReducedMotion } from '../modules/theme/blueTheme';
 import { ENGLISH_ACCENT_OPTIONS, JarvisSettings, VOICE_OPTIONS } from '../types/jarvis';
 import { PWAInstallButton } from './PWABannerControls';
@@ -26,16 +24,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const reduced = prefersReducedMotion();
   const [confirmClear, setConfirmClear] = useState(false);
-  const [testingBackend, setTestingBackend] = useState(false);
-  const [backendStatus, setBackendStatus] = useState<{ ok: boolean; message: string } | null>(null);
-
-  const handleTestBackend = async () => {
-    setTestingBackend(true);
-    setBackendStatus(null);
-    const result = await testJarvisBackendConnection();
-    setBackendStatus(result);
-    setTestingBackend(false);
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#020611]/80 backdrop-blur-sm p-4">
@@ -148,33 +136,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 );
               })}
             </div>
-          </div>
-
-          {/* Configured AI Backend */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-[#EAF4FF]/75">
-              JARVIS Backend
-            </span>
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#4FC3FF]/25 bg-[#050B1A]/80 px-3.5 py-2.5 min-h-[44px]">
-              <span className="text-xs text-[#EAF4FF]/80 truncate">{JARVIS_BACKEND_URL}</span>
-              <button
-                type="button"
-                disabled={testingBackend}
-                onClick={() => void handleTestBackend()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#4FC3FF]/35 bg-[#2F80FF]/20 px-3 py-1.5 text-xs font-semibold text-[#EAF4FF] hover:bg-[#2F80FF]/35 disabled:opacity-50 shrink-0 cursor-pointer"
-              >
-                {testingBackend ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Test'}
-              </button>
-            </div>
-            {backendStatus && (
-              <p
-                className={`text-[11px] leading-snug ${
-                  backendStatus.ok ? 'text-emerald-300' : 'text-amber-300'
-                }`}
-              >
-                {backendStatus.message}
-              </p>
-            )}
           </div>
 
           {/* Clear History */}

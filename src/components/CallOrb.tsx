@@ -9,6 +9,7 @@ interface CallOrbProps {
   micLevel: number;
   outputBars: number[];
   isMuted: boolean;
+  compact?: boolean;
 }
 
 export const CallOrb: React.FC<CallOrbProps> = ({
@@ -17,6 +18,7 @@ export const CallOrb: React.FC<CallOrbProps> = ({
   micLevel,
   outputBars,
   isMuted,
+  compact = false,
 }) => {
   const reduced = prefersReducedMotion();
   const isConnected = callState === 'connected';
@@ -38,7 +40,11 @@ export const CallOrb: React.FC<CallOrbProps> = ({
       : 0.08;
 
   return (
-    <div className="relative flex items-center justify-center h-32 w-32 sm:h-48 sm:w-48 select-none">
+    <div
+      className={`relative flex items-center justify-center select-none transition-all duration-150 ${
+        compact ? 'h-24 w-24 sm:h-40 sm:w-40' : 'h-28 w-28 sm:h-44 sm:w-44'
+      }`}
+    >
       {/* Outer Voice Ripple Halo (Listening) */}
       <div
         className="absolute inset-1.5 sm:inset-2 rounded-full border border-[#4FC3FF]/45 transition-transform duration-100 pointer-events-none"
@@ -84,7 +90,9 @@ export const CallOrb: React.FC<CallOrbProps> = ({
             ? { repeat: Infinity, duration: 3.6, ease: 'easeInOut' }
             : { duration: 0.08 }
         }
-        className="relative flex h-24 w-24 sm:h-36 sm:w-36 items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden"
+        className={`relative flex items-center justify-center rounded-full border border-[#4FC3FF]/55 overflow-hidden ${
+          compact ? 'h-16 w-16 sm:h-28 sm:w-28' : 'h-20 w-20 sm:h-32 sm:w-32'
+        }`}
         style={{
           background:
             'radial-gradient(circle at 35% 30%, rgba(79, 195, 255, 0.52) 0%, rgba(47, 128, 255, 0.34) 48%, rgba(5, 11, 26, 0.94) 100%)',

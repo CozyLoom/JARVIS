@@ -45,6 +45,14 @@ export function App() {
   const lastHandledTranscriptIdRef = React.useRef<string | null>(null);
 
   useEffect(() => {
+    try {
+      localStorage.removeItem('jarvis_server_url_v1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
   }, [settings]);
 

@@ -65,7 +65,8 @@ function shouldFallbackModel(status: number, message: string): boolean {
     lower.includes('resource_exhausted') ||
     lower.includes('quota') ||
     lower.includes('not found') ||
-    lower.includes('not supported')
+    lower.includes('not supported') ||
+    lower.includes('publisher model')
   );
 }
 
@@ -109,7 +110,7 @@ async function postToJarvisBackend(
       throw err;
     }
     throw new Error(
-      'Could not connect to the JARVIS backend. Check your internet connection or Worker CORS settings.'
+      'Backend blocked by Cloudflare Access or CORS on jarvis-api.kimanaipaulpeter.workers.dev.'
     );
   }
 
@@ -118,7 +119,12 @@ async function postToJarvisBackend(
     const preview = await res.text().catch(() => '');
     if (preview.includes('cloudflareaccess.com') || res.redirected) {
       throw new Error(
-        'The backend URL redirected to Cloudflare Access login. Allow unauthenticated access or CORS on the Worker.'
+        'Cloudflare Access blocked the request to the Worker. Disable Cloudflare Access on jarvis-api.kimanaipaulpeter.workers.dev.'
+      );
+    }
+    if (res.status === 403) {
+      throw new Error(
+        'Worker returned 403 Forbidden for this site Origin. Allow lowercase https://cozyloom.github.io in your Worker.'
       );
     }
     throw new Error(`Unexpected backend response (HTTP ${res.status}).`);
@@ -186,30 +192,4 @@ export async function callGeminiBackend(opts: {
   throw lastErr instanceof Error
     ? lastErr
     : new Error('Unable to get a response from JARVIS right now.');
-}
-
-export async function testJarvisBackendConnection(): Promise<{
-  ok: boolean;
-  message: string;
-}> {
-  try {
-    const reply = await callGeminiBackend({
-      body: {
-        contents: [{ role: 'user', parts: [{ text: 'Say OK.' }] }],
-        generationConfig: { maxOutputTokens: 16 },
-      },
-    });
-    return {
-      ok: Boolean(reply),
-      message: 'Backend connected and responding.',
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the JARVIS backend.',
-    };
-  }
 }
